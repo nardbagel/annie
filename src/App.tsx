@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Select, control } from './controls'
 import { clubs, type ClubId, type Sport } from './clubs'
 import { ClubFilter } from './ClubFilter'
 import { MyBookings } from './MyBookings'
@@ -66,33 +67,33 @@ export default function App() {
       <header className="mt-6 flex flex-wrap items-end justify-end gap-4">
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin ? (
-            <input type="date" value={weekStart} onChange={(e) => setWeekStart(e.target.value)} className="rounded-lg border border-stone-300 px-3 py-2" />
+            <input type="date" value={weekStart} onChange={(e) => setWeekStart(e.target.value)} className={`${control} px-3`} />
           ) : (
             <>
-              <div className="flex items-center rounded-lg border border-stone-300">
-                <button disabled={!canGoBack} onClick={() => setWeekStart(addDays(weekStart, -7) < today() ? today() : addDays(weekStart, -7))} className="px-3 py-2 disabled:opacity-30">‹</button>
-                <button onClick={() => setWeekStart(today())} className="px-2 py-2 text-sm">Today</button>
-                <button onClick={() => setWeekStart(addDays(weekStart, 7))} className="px-3 py-2">›</button>
+              <div className={control}>
+                <button disabled={!canGoBack} onClick={() => setWeekStart(addDays(weekStart, -7) < today() ? today() : addDays(weekStart, -7))} className="h-full px-3 disabled:opacity-30">‹</button>
+                <button onClick={() => setWeekStart(today())} className="h-full px-2">Today</button>
+                <button onClick={() => setWeekStart(addDays(weekStart, 7))} className="h-full px-3">›</button>
               </div>
-              <div className="flex rounded-lg border border-stone-300 p-0.5">
+              <div className={`${control} p-0.5`}>
                 {(['tennis', 'pickleball'] as const).map((s) => (
-                  <button key={s} onClick={() => setSport(s)} className={`rounded-md px-4 py-1.5 capitalize ${s === sport ? 'bg-stone-900 text-white' : ''}`}>{s}</button>
+                  <button key={s} onClick={() => setSport(s)} className={`h-full rounded-md px-4 capitalize ${s === sport ? 'bg-stone-900 text-white' : ''}`}>{s}</button>
                 ))}
               </div>
               {lengths.length > 0 && (
-                <select disabled={lengths.length === 1} value={lengths.length === 1 ? lengths[0].min : effLength} onChange={(e) => setLength(e.target.value === 'any' ? 'any' : Number(e.target.value))} className="rounded-lg border border-stone-300 px-3 py-2 disabled:text-stone-500">
+                <Select disabled={lengths.length === 1} value={lengths.length === 1 ? lengths[0].min : effLength} onChange={(e) => setLength(e.target.value === 'any' ? 'any' : Number(e.target.value))}>
                   {lengths.length > 1 && <option value="any">Any length</option>}
                   {lengths.map((l) => (
                     <option key={l.min} value={l.min}>{l.min} min</option>
                   ))}
-                </select>
+                </Select>
               )}
               <ClubFilter selected={selectedClubs} onChange={setSelectedClubs} />
-              <select value={effCourts} onChange={(e) => setCourts(Number(e.target.value))} className="rounded-lg border border-stone-300 px-3 py-2">
+              <Select value={effCourts} onChange={(e) => setCourts(Number(e.target.value))}>
                 {Array.from({ length: maxCourts }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={n}>{n} court{n > 1 ? 's' : ''}</option>
                 ))}
-              </select>
+              </Select>
             </>
           )}
         </div>
