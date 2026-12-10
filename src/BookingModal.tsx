@@ -58,8 +58,9 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
             </p>
             <p className="mt-4 rounded-lg bg-stone-100 p-3 text-sm text-stone-600">
               {HOW[done.how]}: {done.member.firstName} {done.member.lastName}, member #{done.member.id}.
-              {done.fellBack && ' Your first-choice club filled up while we were booking, so we got you in at the other one.'}
-              {!done.fellBack && done.retried > 0 && ' A court was taken while we booked, so we used another.'}
+              {done.skipped === 'full' && ' The other club filled up while we were booking, so we got you in here.'}
+              {done.skipped === 'not-a-member' && ' Both clubs had this time; you\'re already a member here, so we booked you here.'}
+              {!done.skipped && done.retried > 0 && ' A court was taken while we booked, so we used another.'}
             </p>
             <button onClick={onClose} className="mt-6 w-full rounded-lg bg-stone-900 py-2.5 text-white">Done</button>
           </>

@@ -29,7 +29,9 @@ function splitName(name: string) {
   const parts = name.trim().split(/\s+/)
   return { firstName: parts.slice(0, -1).join(' ') || parts[0], lastName: parts.length > 1 ? parts.at(-1)! : '' }
 }
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+// Compare names on letters only: "O'Brien" and "OBrien" are the same person.
+const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}]/gu, '')
+const same = (a: string, b: string) => norm(a) === norm(b)
 
 /** What we ask the player when we can't match them for sure. */
 export interface IdentityQuestion {
@@ -128,18 +130,44 @@ export function rankOptions(options: ClubOption[], flexibility: Record<ClubId, n
   return [...options].sort((a, b) => flexibility[a.clubId] - flexibility[b.clubId] || b.candidates.length - a.candidates.length)
 }
 
-export interface BookAnywhereResult extends BookResult { clubId: ClubId; fellBack: boolean }
+export interface BookAnywhereResult extends BookResult {
+  clubId: ClubId
+  /** Why we didn't book the top-ranked club, if we didn't. */
+  skipped?: 'full' | 'not-a-member'
+}
 
-/** Try clubs in order; if the first one turns us down, quietly book the next. */
+class NeedsIdentity extends Error {}
+const dontAsk: AskIdentity = () => Promise.reject(new NeedsIdentity())
+
+/**
+ * Try clubs in order. Pass 1 books only where we recognize the player on our own, so a member
+ * of the second club books there instead of being asked to join the first. Pass 2, only if
+ * no club recognized them, asks the player (pick a near match, try other details, or join).
+ * Either pass moves on to the next club if a club turns the booking down.
+ */
 export async function bookAnywhere(options: ClubOption[], count: number, person: Person, ask: AskIdentity): Promise<BookAnywhereResult> {
   let last: unknown
-  for (const [i, o] of options.entries()) {
+  let firstSkip: BookAnywhereResult['skipped']
+  const attempt = async (o: ClubOption, i: number, asker: AskIdentity) => {
     try {
-      return { ...(await bookCourts(o.clubId, o.candidates, count, person, ask)), clubId: o.clubId, fellBack: i > 0 }
+      const r = await bookCourts(o.clubId, o.candidates, count, person, asker)
+      return { ...r, clubId: o.clubId, skipped: i > 0 ? firstSkip : undefined }
     } catch (e) {
-      if (!(e instanceof NotEnoughCourtsError)) throw e
+      if (!(e instanceof NotEnoughCourtsError) && !(e instanceof NeedsIdentity)) throw e
       last = e
+      if (i === 0 && !firstSkip) firstSkip = e instanceof NeedsIdentity ? 'not-a-member' : 'full'
+      return null
     }
   }
-  throw last
+  const unknownAt: [ClubOption, number][] = []
+  for (const [i, o] of options.entries()) {
+    const r = await attempt(o, i, dontAsk)
+    if (r) return r
+    if (last instanceof NeedsIdentity) unknownAt.push([o, i])
+  }
+  for (const [o, i] of unknownAt) {
+    const r = await attempt(o, i, ask)
+    if (r) return r
+  }
+  throw last instanceof NeedsIdentity ? new NotEnoughCourtsError('No courts left') : last
 }
