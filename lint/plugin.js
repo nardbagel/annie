@@ -10,6 +10,18 @@ const wholeLineRange = (text, [start, end]) => {
 export default {
   meta: { name: 'annie' },
   rules: {
+    'no-effect-member': {
+      create(context) {
+        const effects = new Set(['useEffect', 'useLayoutEffect', 'useInsertionEffect'])
+        return {
+          MemberExpression(node) {
+            if (!node.computed && effects.has(node.property.name)) {
+              context.report({ node, message: 'No effects. Derive during render, handle it in the event, use useSyncExternalStore, or put the fetch in a React Query hook in src/queries.ts.' })
+            }
+          },
+        }
+      },
+    },
     'no-comments': {
       meta: { fixable: 'code' },
       create(context) {
