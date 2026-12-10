@@ -80,19 +80,17 @@ function ClubCalendar({ day }: { day: ClubDay }) {
   const rows: number[] = []
   for (let t = DAY_START; t < DAY_END; t += STEP) rows.push(t)
 
-  // Per court: which rows a slot starts on, and which rows any open slot covers.
-  const starts = new Map<string, Map<number, Slot[]>>()
-  const covered = new Map<string, Set<number>>()
+  // Collapse courts: per row, how many courts can start a booking, and whether any court is free.
+  const startCourts = new Map<number, Set<string>>()
+  const lengths = new Map<number, Set<number>>()
+  const covered = new Set<number>()
   for (const s of day.slots) {
     const a = minutesOfDay(s.start), b = minutesOfDay(s.end)
-    if (!starts.has(s.courtId)) starts.set(s.courtId, new Map())
-    const m = starts.get(s.courtId)!
-    m.set(a, [...(m.get(a) ?? []), s])
-    if (!covered.has(s.courtId)) covered.set(s.courtId, new Set())
-    for (let t = a; t < b; t += STEP) covered.get(s.courtId)!.add(t)
+    if (!startCourts.has(a)) { startCourts.set(a, new Set()); lengths.set(a, new Set()) }
+    startCourts.get(a)!.add(s.courtId)
+    lengths.get(a)!.add(b - a)
+    for (let t = a; t < b; t += STEP) covered.add(t)
   }
-  const typeLabel = (id: string) => day.types.find((t) => t.id === id)
-  const cols = `3.5rem repeat(${day.courts.length}, minmax(0, 1fr))`
 
   return (
     <section className="rounded-xl border border-stone-200 bg-white shadow-sm">
@@ -100,36 +98,25 @@ function ClubCalendar({ day }: { day: ClubDay }) {
         <h2 className="font-semibold">{day.club.name}</h2>
         <p className="text-xs text-stone-500">{day.types.map((t) => `${t.label} · ${t.durationMinutes} min`).join('  /  ')}</p>
       </div>
-      <div className="grid text-xs" style={{ gridTemplateColumns: cols }}>
-        <div />
-        {day.courts.map((c) => <div key={c.id} className="truncate px-1 py-2 text-center font-medium text-stone-600">{c.name}</div>)}
-        {rows.map((t) => (
-          <Row key={t} t={t} courts={day.courts} starts={starts} covered={covered} typeLabel={typeLabel} />
-        ))}
+      <div className="grid grid-cols-[3.5rem_1fr] py-2 pr-2 text-xs">
+        {rows.map((t) => {
+          const onHour = t % 60 === 0
+          const courts = startCourts.get(t)?.size ?? 0
+          const open = covered.has(t)
+          const mins = [...(lengths.get(t) ?? [])].sort((a, b) => a - b).join(' or ')
+          return (
+            <div key={t} className="contents">
+              <div className={`pr-2 text-right text-[10px] leading-4 text-stone-400 ${onHour ? 'border-t border-stone-200' : ''}`}>{onHour ? label(t) : ''}</div>
+              <div
+                title={courts ? `${label(t)} · ${mins} min` : open ? 'Open' : 'Unavailable'}
+                className={`my-px h-4 rounded-sm px-2 text-[10px] leading-4 ${onHour ? 'mt-0.5' : ''} ${courts ? 'cursor-pointer bg-emerald-400 text-emerald-950 hover:bg-emerald-600 hover:text-white' : open ? 'bg-emerald-100' : 'bg-stone-200'}`}
+              >
+                {courts ? `${label(t)} · ${mins} min` : ''}
+              </div>
+            </div>
+          )
+        })}
       </div>
     </section>
-  )
-}
-
-function Row({ t, courts, starts, covered, typeLabel }: {
-  t: number; courts: Court[]
-  starts: Map<string, Map<number, Slot[]>>; covered: Map<string, Set<number>>
-  typeLabel: (id: string) => ReservationType | undefined
-}) {
-  const onHour = t % 60 === 0
-  return (
-    <>
-      <div className={`pr-2 text-right text-[10px] leading-4 text-stone-400 ${onHour ? 'border-t border-stone-200' : ''}`}>{onHour ? label(t) : ''}</div>
-      {courts.map((c) => {
-        const here = starts.get(c.id)?.get(t)
-        const open = covered.get(c.id)?.has(t)
-        const title = here
-          ? `${label(t)} · ${here.map((s) => `${typeLabel(s.typeId)?.durationMinutes} min`).join(' or ')}`
-          : open ? 'Open' : 'Booked / closed'
-        return (
-          <div key={c.id} title={title} className={`m-px h-4 rounded-sm ${onHour ? 'mt-0.5' : ''} ${here ? 'cursor-pointer bg-emerald-400 hover:bg-emerald-600' : open ? 'bg-emerald-100' : 'bg-stone-200'}`} />
-        )
-      })}
-    </>
   )
 }
