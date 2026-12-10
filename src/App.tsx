@@ -23,7 +23,7 @@ export default function App() {
   const [weekStart, setWeekStart] = useState(today())
   const [sport, setSport] = useState<Sport>('tennis')
   const [courts, setCourts] = useState(1)
-  const [length, setLength] = useState<number | 'any'>('any')
+  const [length, setLength] = useState<number>()
   const [picked, setPicked] = useState<MergedSlot[]>()
   const [selectedClubs, setSelectedClubs] = useState<ClubId[]>(clubs.map((c) => c.id))
   const [showMine, setShowMine] = useState(false)
@@ -41,10 +41,11 @@ export default function App() {
     () => [...new Set([...(week?.types.values() ?? [])].map((t) => t.durationMinutes))].sort((a, b) => a - b).map((min) => ({ min })),
     [week],
   )
-  const effLength = length !== 'any' && lengths.some((l) => l.min === length) ? length : 'any'
+  // Always exactly one length, so a click books something definite. Default to the shortest.
+  const effLength = lengths.some((l) => l.min === length) ? length! : lengths[0]?.min
   const merged = useMemo(() => {
     const all = week ? mergeSlots(week.days, week.types, effCourts) : []
-    return effLength === 'any' ? all : all.filter((s) => s.minutes === effLength)
+    return all.filter((s) => s.minutes === effLength)
   }, [week, effCourts, effLength])
   const canGoBack = weekStart > today()
   const upcoming = mine?.length ?? 0
@@ -81,8 +82,7 @@ export default function App() {
                 ))}
               </div>
               {lengths.length > 0 && (
-                <Select disabled={lengths.length === 1} value={lengths.length === 1 ? lengths[0].min : effLength} onChange={(e) => setLength(e.target.value === 'any' ? 'any' : Number(e.target.value))}>
-                  {lengths.length > 1 && <option value="any">Any length</option>}
+                <Select disabled={lengths.length === 1} value={effLength} onChange={(e) => setLength(Number(e.target.value))}>
                   {lengths.map((l) => (
                     <option key={l.min} value={l.min}>{l.min} min</option>
                   ))}
