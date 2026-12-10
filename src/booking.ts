@@ -1,12 +1,18 @@
 import { SlotTakenError, clubById, clubs, type Booking, type ClubAdapter, type ClubId, type Member, type Slot } from './clubs'
 import { digits } from './clubs/util'
 
-export interface Person { name: string; phone: string; memberId?: string }
+/** Who is booking. memberIds are optional, per club. */
+export interface Person { name: string; phone: string; memberIds?: Partial<Record<ClubId, string>> }
 
-export type MatchHow = 'member-id' | 'name-and-phone' | 'created'
+export type MatchHow = 'member-id' | 'name-and-phone' | 'confirmed' | 'created'
 
 /** A booking as we record it: the club's booking plus who it was for. */
-export interface BookingRecord extends Booking { memberName: string; phone: string; groupId: string }
+export interface BookingRecord extends Booking {
+  memberName: string
+  /** The booker's phone (from their profile), so "my bookings" survives matching a member with another number. */
+  phone: string
+  groupId: string
+}
 
 // ── Local record of bookings we made ──────────────────────────────────────
 // Riverside can't list "my" bookings, so we keep our own log. Browser-only for now;
@@ -25,33 +31,51 @@ function splitName(name: string) {
 }
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-/**
- * Find this person at `club`, creating them only when nobody plausible exists.
- * Order: a member id that works at this club and whose phone agrees → exact name + phone
- * → same phone + last name (catches "Bob" vs "Robert") → create.
- */
-export async function resolveMember(club: ClubAdapter, person: Person): Promise<{ member: Member; how: MatchHow }> {
-  let { firstName, lastName } = splitName(person.name)
-  const phone = digits(person.phone)
+/** What we ask the player when we can't match them for sure. */
+export interface IdentityQuestion {
+  club: ClubAdapter
+  tried: Person
+  /** Members with the same phone but a different name; empty when the phone is unknown here. */
+  candidates: Member[]
+}
+export type IdentityAnswer = { use: Member } | { create: true } | { retry: Person }
+export type AskIdentity = (q: IdentityQuestion) => Promise<IdentityAnswer>
 
-  if (person.memberId) {
-    const id = person.memberId.trim()
-    const here = await club.getMember(id)
+/**
+ * Find this person at `club`. We take a member id (when the phone agrees) or an exact
+ * name + phone match on our own. Anything fuzzier goes to the player: same phone with
+ * a different name ("is this you?"), or no match at all (try other details, or create).
+ * We never create a member without asking, so we don't make duplicate people.
+ */
+export async function resolveMember(club: ClubAdapter, person: Person, ask: AskIdentity): Promise<{ member: Member; how: MatchHow }> {
+  let tried = person
+  for (;;) {
+    let { firstName, lastName } = splitName(tried.name)
+    const phone = digits(tried.phone)
+    const ids = person.memberIds ?? {}
+
+    const own = ids[club.id]?.trim()
+    const here = own ? await club.getMember(own) : null
     if (here && here.phone === phone) return { member: here, how: 'member-id' }
-    // An id from the other club tells us their canonical name.
+    // An id from another club tells us their name as that club has it.
     for (const other of clubs.filter((c) => c.id !== club.id)) {
-      const there = await other.getMember(id)
+      const id = ids[other.id]?.trim()
+      const there = id ? await other.getMember(id) : null
       if (there && there.phone === phone) ({ firstName, lastName } = there)
     }
+
+    const byPhone = await club.findMembers({ phone })
+    const exact = byPhone.find((m) => same(m.firstName, firstName) && same(m.lastName, lastName))
+    if (exact) return { member: exact, how: 'name-and-phone' }
+
+    const answer = await ask({ club, tried, candidates: byPhone })
+    if ('use' in answer) return { member: answer.use, how: 'confirmed' }
+    if ('create' in answer) {
+      const n = splitName(tried.name)
+      return { member: await club.createMember({ ...n, phone: digits(tried.phone) }), how: 'created' }
+    }
+    tried = answer.retry
   }
-
-  const byPhone = await club.findMembers({ phone })
-  const exact = byPhone.filter((m) => same(m.firstName, firstName) && same(m.lastName, lastName))
-  if (exact.length) return { member: exact[0], how: 'name-and-phone' }
-  const family = byPhone.filter((m) => same(m.lastName, lastName))
-  if (family.length === 1) return { member: family[0], how: 'name-and-phone' }
-
-  return { member: await club.createMember({ firstName, lastName, phone }), how: 'created' }
 }
 
 // ── Booking ───────────────────────────────────────────────────────────────
@@ -63,9 +87,9 @@ export class NotEnoughCourtsError extends Error {}
  * Book `count` courts at one club for one start time. Tries candidate courts in order,
  * skipping any the club turns down; if it can't get `count`, it cancels what it got (all or nothing).
  */
-export async function bookCourts(clubId: ClubId, candidates: Slot[], count: number, person: Person): Promise<BookResult> {
+export async function bookCourts(clubId: ClubId, candidates: Slot[], count: number, person: Person, ask: AskIdentity): Promise<BookResult> {
   const club = clubById[clubId]
-  const { member, how } = await resolveMember(club, person)
+  const { member, how } = await resolveMember(club, person, ask)
   const got: Booking[] = []
   let retried = 0
   for (const slot of candidates) {
@@ -82,7 +106,7 @@ export async function bookCourts(clubId: ClubId, candidates: Slot[], count: numb
     throw new NotEnoughCourtsError(`Only ${got.length} of ${count} courts were still free`)
   }
   const groupId = crypto.randomUUID()
-  const records = got.map((b) => ({ ...b, memberId: member.id, memberName: `${member.firstName} ${member.lastName}`, phone: member.phone, groupId }))
+  const records = got.map((b) => ({ ...b, memberId: member.id, memberName: `${member.firstName} ${member.lastName}`, phone: digits(person.phone), groupId }))
   record(records)
   return { bookings: records, member, how, retried }
 }
@@ -107,11 +131,11 @@ export function rankOptions(options: ClubOption[], flexibility: Record<ClubId, n
 export interface BookAnywhereResult extends BookResult { clubId: ClubId; fellBack: boolean }
 
 /** Try clubs in order; if the first one turns us down, quietly book the next. */
-export async function bookAnywhere(options: ClubOption[], count: number, person: Person): Promise<BookAnywhereResult> {
+export async function bookAnywhere(options: ClubOption[], count: number, person: Person, ask: AskIdentity): Promise<BookAnywhereResult> {
   let last: unknown
   for (const [i, o] of options.entries()) {
     try {
-      return { ...(await bookCourts(o.clubId, o.candidates, count, person)), clubId: o.clubId, fellBack: i > 0 }
+      return { ...(await bookCourts(o.clubId, o.candidates, count, person, ask)), clubId: o.clubId, fellBack: i > 0 }
     } catch (e) {
       if (!(e instanceof NotEnoughCourtsError)) throw e
       last = e

@@ -1,34 +1,42 @@
-import { useState } from 'react'
-import { clubById } from './clubs'
-import { bookAnywhere, NotEnoughCourtsError, rankOptions, type BookAnywhereResult } from './booking'
+import { useRef, useState } from 'react'
+import { clubById, type ClubId } from './clubs'
+import { ProfileForm } from './ProfileMenu'
+import { bookAnywhere, NotEnoughCourtsError, rankOptions, type BookAnywhereResult, type IdentityAnswer, type IdentityQuestion, type Person } from './booking'
 import type { MergedSlot } from './WeekCalendar'
 import { dayOf, timeOf } from './time'
 
 const HOW = {
   'member-id': 'Matched your member id',
   'name-and-phone': 'Found your existing membership by name and phone',
+  confirmed: 'Using the membership you picked',
   created: "You're new to this club, so we created a membership",
 } as const
 
-export function BookingModal({ slots, courts, flexibility, onClose, onBooked }: {
-  slots: MergedSlot[]; courts: number; flexibility: Record<string, number>; onClose: () => void; onBooked: () => void
+export function BookingModal({ slots, courts, flexibility, profile, onProfile, onClose, onBooked }: {
+  slots: MergedSlot[]; courts: number; flexibility: Record<string, number>
+  profile: Required<Person> | null; onProfile: (p: Required<Person>) => void
+  onClose: () => void; onBooked: (clubId: ClubId, memberId: string) => void
 }) {
   const [choice, setChoice] = useState(0)
-  const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
-  const [memberId, setMemberId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [done, setDone] = useState<BookAnywhereResult>()
   const slot = slots[choice]
+  const [question, setQuestion] = useState<IdentityQuestion>()
+  const answerRef = useRef<(a: IdentityAnswer) => void>(undefined)
+  // Booking pauses here until the player answers; the modal is the UI for that promise.
+  const ask = (q: IdentityQuestion) => new Promise<IdentityAnswer>((resolve) => {
+    setQuestion(q)
+    answerRef.current = (a) => { setQuestion(undefined); resolve(a) }
+  })
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
+  async function book(person: Person) {
     setBusy(true)
     setError(undefined)
     try {
-      setDone(await bookAnywhere(rankOptions(slot.options, flexibility), courts, { name, phone, memberId: memberId || undefined }))
-      onBooked()
+      const r = await bookAnywhere(rankOptions(slot.options, flexibility), courts, person, ask)
+      setDone(r)
+      onBooked(r.clubId, r.member.id)
     } catch (err) {
       setError(err instanceof NotEnoughCourtsError ? 'Someone just beat you to that time at both clubs. Pick another?' : String(err))
     } finally {
@@ -39,7 +47,7 @@ export function BookingModal({ slots, courts, flexibility, onClose, onBooked }: 
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-stone-900/40 p-4" onClick={onClose}>
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        {done ? (
+        {question ? <WhoAreYou q={question} answer={(a) => answerRef.current!(a)} /> : done ? (
           <>
             <h2 className="text-xl font-semibold">You're booked</h2>
             <p className="mt-2 text-stone-700">
@@ -56,7 +64,7 @@ export function BookingModal({ slots, courts, flexibility, onClose, onBooked }: 
             <button onClick={onClose} className="mt-6 w-full rounded-lg bg-stone-900 py-2.5 text-white">Done</button>
           </>
         ) : (
-          <form onSubmit={submit}>
+          <div>
             <h2 className="text-xl font-semibold">{timeOf(slot.start)}, {dayOf(slot.start)}</h2>
             <p className="text-sm text-stone-500">{courts > 1 ? `${courts} courts` : '1 court'} · we'll pick the club</p>
 
@@ -71,23 +79,79 @@ export function BookingModal({ slots, courts, flexibility, onClose, onBooked }: 
               </div>
             )}
 
-            <label className="mt-4 block text-sm font-medium">Name
-              <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Alex Rivera" className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal" />
-            </label>
-            <label className="mt-3 block text-sm font-medium">Phone
-              <input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(303) 555-0101" className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal" />
-            </label>
-            <label className="mt-3 block text-sm font-medium">Member id <span className="font-normal text-stone-400">(optional, either club)</span>
-              <input value={memberId} onChange={(e) => setMemberId(e.target.value)} className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal" />
-            </label>
-
             {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
-            <div className="mt-6 flex gap-2">
-              <button type="button" onClick={onClose} className="flex-1 rounded-lg border border-stone-300 py-2.5">Cancel</button>
-              <button type="submit" disabled={busy} className="flex-1 rounded-lg bg-emerald-600 py-2.5 font-medium text-white disabled:opacity-50">{busy ? 'Booking…' : 'Book'}</button>
-            </div>
-          </form>
+            {profile ? (
+              <>
+                <p className="mt-4 rounded-lg bg-stone-100 px-3 py-2 text-sm text-stone-600">Booking as <b>{profile.name}</b> · {profile.phone}</p>
+                <div className="mt-6 flex gap-2">
+                  <button type="button" onClick={onClose} className="flex-1 rounded-lg border border-stone-300 py-2.5">Cancel</button>
+                  <button type="button" disabled={busy} onClick={() => book(profile)} className="flex-1 rounded-lg bg-emerald-600 py-2.5 font-medium text-white disabled:opacity-50">{busy ? 'Booking…' : 'Book'}</button>
+                </div>
+              </>
+            ) : (
+              <div className="mt-4">
+                <ProfileForm initial={null} onCancel={onClose} submitLabel={busy ? 'Booking…' : 'Book'} onSave={(p) => { onProfile(p); book(p) }} />
+              </div>
+            )}
+          </div>
         )}
+      </div>
+    </div>
+  )
+}
+
+const masked = (m: { firstName: string; lastName: string }) => `${m.firstName} ${m.lastName[0] ?? ''}.`
+
+function WhoAreYou({ q, answer }: { q: IdentityQuestion; answer: (a: IdentityAnswer) => void }) {
+  const [retrying, setRetrying] = useState(false)
+  const [name, setName] = useState(q.tried.name)
+  const [phone, setPhone] = useState(q.tried.phone)
+  const club = q.club.name
+
+  if (retrying) {
+    return (
+      <form onSubmit={(e) => { e.preventDefault(); answer({ retry: { ...q.tried, name, phone } }) }}>
+        <h2 className="text-xl font-semibold">Try other details</h2>
+        <p className="mt-1 text-sm text-stone-500">Maybe {club} has you under a nickname or an old number.</p>
+        <label className="mt-4 block text-sm font-medium">Name
+          <input required value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal" />
+        </label>
+        <label className="mt-3 block text-sm font-medium">Phone
+          <input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal" />
+        </label>
+        <div className="mt-6 flex gap-2">
+          <button type="button" onClick={() => setRetrying(false)} className="flex-1 rounded-lg border border-stone-300 py-2.5">Back</button>
+          <button className="flex-1 rounded-lg bg-stone-900 py-2.5 font-medium text-white">Look again</button>
+        </div>
+      </form>
+    )
+  }
+
+  return (
+    <div>
+      {q.candidates.length ? (
+        <>
+          <h2 className="text-xl font-semibold">Is one of these you?</h2>
+          <p className="mt-1 text-sm text-stone-500">{club} has {q.candidates.length > 1 ? 'members' : 'a member'} with that phone number under a different name.</p>
+          <div className="mt-4 space-y-2">
+            {q.candidates.map((m) => (
+              <button key={m.id} onClick={() => answer({ use: m })} className="w-full rounded-lg border border-stone-300 px-4 py-3 text-left hover:border-emerald-600 hover:bg-emerald-50">
+                <span className="font-medium">{masked(m)}</span> <span className="text-sm text-stone-500">· member #{m.id}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <h2 className="text-xl font-semibold">We couldn't find you at {club}</h2>
+          <p className="mt-1 text-sm text-stone-500">No member there has the phone number {q.tried.phone}.</p>
+        </>
+      )}
+      <div className="mt-6 flex flex-col gap-2">
+        <button onClick={() => setRetrying(true)} className="rounded-lg border border-stone-300 py-2.5">Try a different name or phone</button>
+        <button onClick={() => answer({ create: true })} className="rounded-lg bg-emerald-600 py-2.5 font-medium text-white">
+          {q.candidates.length ? "None of these, I'm new here" : `I'm new to ${club}, sign me up`}
+        </button>
       </div>
     </div>
   )

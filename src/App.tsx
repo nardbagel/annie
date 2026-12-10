@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { clubs, type ReservationType, type Sport } from './clubs'
+import { clubs, type ClubId, type ReservationType, type Sport } from './clubs'
+import { ClubFilter } from './ClubFilter'
+import { MyBookings, upcomingFor } from './MyBookings'
+import { ProfileMenu } from './ProfileMenu'
+import { useProfile } from './profile'
 import { Admin } from './Admin'
 import { BookingModal } from './BookingModal'
 import { WeekCalendar, mergeSlots, type DayData, type MergedSlot } from './WeekCalendar'
@@ -20,8 +24,8 @@ interface Week {
   flexibility: Record<string, number> // how many sports each club's courts serve
 }
 
-async function loadWeek(dates: string[], sport: Sport): Promise<Week> {
-  const perClub = await Promise.all(clubs.map(async (club) => {
+async function loadWeek(dates: string[], sport: Sport, only: ClubId[]): Promise<Week> {
+  const perClub = await Promise.all(clubs.filter((c) => only.includes(c.id)).map(async (club) => {
     const [courts, allTypes] = await Promise.all([club.listCourts(), club.listReservationTypes()])
     const types = allTypes.filter((t) => t.sport === sport)
     const mine = courts.filter((c) => c.sports.includes(sport))
@@ -46,6 +50,9 @@ export default function App() {
   const [error, setError] = useState<string>()
   const [picked, setPicked] = useState<MergedSlot[]>()
   const [tick, setTick] = useState(0)
+  const [selectedClubs, setSelectedClubs] = useState<ClubId[]>(clubs.map((c) => c.id))
+  const [showMine, setShowMine] = useState(false)
+  const { profile, setProfile, learnMemberId } = useProfile()
 
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart])
 
@@ -54,20 +61,34 @@ export default function App() {
     let live = true
     setLoading(true)
     setError(undefined)
-    loadWeek(dates, sport)
+    loadWeek(dates, sport, selectedClubs)
       .then((w) => live && setWeek(w), (e) => live && setError(String(e)))
       .finally(() => live && setLoading(false))
     return () => { live = false }
-  }, [dates, sport, tick])
+  }, [dates, sport, selectedClubs, tick])
 
   const maxCourts = week?.courtsBySport[sport] ?? 1
-  const merged = useMemo(() => (week ? mergeSlots(week.days, week.types, courts) : []), [week, courts])
+  const effCourts = Math.min(courts, maxCourts) // filtering clubs can lower the ceiling
+  const merged = useMemo(() => (week ? mergeSlots(week.days, week.types, effCourts) : []), [week, effCourts])
   const canGoBack = weekStart > today()
+  const upcoming = useMemo(() => (profile ? upcomingFor(profile.phone).length : 0), [profile, tick])
 
   return (
     <main className="mx-auto max-w-6xl p-6 font-sans text-stone-900">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex items-center justify-between gap-4">
         <h1 className="text-3xl font-semibold tracking-tight">Court Scheduler{isAdmin && <span className="ml-2 text-base font-normal text-stone-400">admin</span>}</h1>
+        {!isAdmin && (
+          <div className="flex items-center gap-2">
+            {profile && (
+              <button onClick={() => setShowMine(true)} className="rounded-full border border-stone-300 px-3 py-1.5 text-sm">
+                My bookings{upcoming > 0 && <span className="ml-1.5 rounded-full bg-emerald-600 px-1.5 text-xs text-white">{upcoming}</span>}
+              </button>
+            )}
+            <ProfileMenu profile={profile} onChange={setProfile} />
+          </div>
+        )}
+      </div>
+      <header className="mt-6 flex flex-wrap items-end justify-end gap-4">
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin ? (
             <input type="date" value={weekStart} onChange={(e) => setWeekStart(e.target.value)} className="rounded-lg border border-stone-300 px-3 py-2" />
@@ -83,7 +104,8 @@ export default function App() {
                   <button key={s} onClick={() => setSport(s)} className={`rounded-md px-4 py-1.5 capitalize ${s === sport ? 'bg-stone-900 text-white' : ''}`}>{s}</button>
                 ))}
               </div>
-              <select value={courts} onChange={(e) => setCourts(Number(e.target.value))} className="rounded-lg border border-stone-300 px-3 py-2">
+              <ClubFilter selected={selectedClubs} onChange={setSelectedClubs} />
+              <select value={effCourts} onChange={(e) => setCourts(Number(e.target.value))} className="rounded-lg border border-stone-300 px-3 py-2">
                 {Array.from({ length: maxCourts }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={n}>{n} court{n > 1 ? 's' : ''}</option>
                 ))}
@@ -109,8 +131,10 @@ export default function App() {
       )}
 
       {picked && week && (
-        <BookingModal slots={picked} courts={courts} flexibility={week.flexibility} onClose={() => setPicked(undefined)} onBooked={() => setTick((t) => t + 1)} />
+        <BookingModal slots={picked} courts={effCourts} flexibility={week.flexibility} profile={profile} onProfile={setProfile}
+          onClose={() => setPicked(undefined)} onBooked={(clubId, id) => { learnMemberId(clubId, id); setTick((t) => t + 1) }} />
       )}
+      {showMine && profile && <MyBookings phone={profile.phone} onClose={() => setShowMine(false)} onChanged={() => setTick((t) => t + 1)} />}
     </main>
   )
 }
