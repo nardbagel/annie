@@ -1,5 +1,5 @@
-import type { ClubId, ReservationType, Slot } from './clubs'
-import type { ClubOption } from './booking'
+import type { ClubOption } from '../shared/api'
+import type { ClubId, ReservationType, Slot } from '../shared/types'
 import { TZ, clock, minutesOfDay, useNow } from './time'
 
 const STEP = 15

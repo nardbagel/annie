@@ -1,32 +1,17 @@
-# React + TypeScript + Vite
+# Court Scheduler
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Two parts:
 
-Currently, two official plugins are available:
+- `server/`: Node backend (no framework, `node:http` + built-in `node:sqlite`). It owns the club adapters, the API key, member matching, and our own tables: `users`, `sessions`, `bookings`. The DB lives at `data/annie.db` (override with `DB_PATH`).
+- `src/`: React frontend. It only talks to our backend at `/api/*`, through `src/api.ts`. Lint enforces this (`annie/backend-only-fetch`, plus import bans between `src/`, `server/` and `shared/`).
+- `shared/`: types and pure helpers both sides use.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Run
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+echo CLUB_API_KEY=... > .env
+npm install
+npm run dev        # api on :8787, vite on :5173 (proxies /api)
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+"Log in" is name + phone: it finds or creates the user by phone and sets an HttpOnly session cookie. There is no password yet.

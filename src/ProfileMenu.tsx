@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { directory } from './queries'
-import type { Person } from './booking'
+import type { User } from '../shared/api'
 
-type Profile = Required<Person>
+export type Profile = Omit<User, 'id'>
 
 export function ProfileForm({ initial, onSave, onCancel, submitLabel = 'Save' }: {
   initial: Profile | null; onSave: (p: Profile) => void; onCancel?: () => void; submitLabel?: string
@@ -40,13 +40,13 @@ export function ProfileMenu({ profile, onChange }: { profile: Profile | null; on
     <div className="relative">
       <button onClick={() => setOpen(!open)} className="flex items-center gap-2 rounded-full border border-stone-300 py-1 pr-3 pl-1 text-sm">
         <span className="flex size-7 items-center justify-center rounded-full bg-emerald-600 text-xs font-semibold text-white">{initials ?? '?'}</span>
-        {profile ? profile.name.split(/\s+/)[0] : 'Sign in'}
+        {profile ? profile.name.split(/\s+/)[0] : 'Log in'}
       </button>
       {open && (
         <div className="absolute right-0 z-20 mt-2 w-96 rounded-xl border border-stone-200 bg-white p-4 shadow-xl">
-          <ProfileForm initial={profile} onCancel={() => setOpen(false)} onSave={(p) => { onChange(p); setOpen(false) }} />
+          <ProfileForm initial={profile} submitLabel={profile ? 'Save' : 'Log in'} onCancel={() => setOpen(false)} onSave={(p) => { onChange(p); setOpen(false) }} />
           {profile && (
-            <button onClick={() => { onChange(null); setOpen(false) }} className="mt-3 w-full text-xs text-stone-500 hover:text-red-600">Forget me on this device</button>
+            <button onClick={() => { onChange(null); setOpen(false) }} className="mt-3 w-full text-xs text-stone-500 hover:text-red-600">Log out</button>
           )}
         </div>
       )}

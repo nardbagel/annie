@@ -1,6 +1,5 @@
 import { useQueries } from '@tanstack/react-query'
-import type { Court, CourtBlock } from './clubs'
-import { clubName, directory, q, useCancel, useOurBookings } from './queries'
+import { clubName, directory, q, useAdminCancel, useOurBookings } from './queries'
 import { TZ, clock, dayOf, minutesOfDay, timeOf, useNow } from './time'
 
 const DAY_START = 7 * 60
@@ -10,9 +9,9 @@ const PX_PER_MIN = 1.2
 export function Admin({ date, onDate }: { date: string; onDate: (d: string) => void }) {
   const courtQs = useQueries({ queries: directory.map((c) => q.courts(c.id)) })
   const schedQs = useQueries({ queries: directory.map((c) => q.schedule(c.id, date)) })
-  const cancel = useCancel()
+  const cancel = useAdminCancel()
   const error = [...courtQs, ...schedQs].find((r) => r.error)?.error
-  const data = directory.map((club, i) => ({ club, courts: (courtQs[i].data ?? []) as Court[], blocks: (schedQs[i].data ?? []) as CourtBlock[] }))
+  const data = directory.map((club, i) => ({ club, courts: courtQs[i].data ?? [], blocks: schedQs[i].data ?? [] }))
 
   const ourBookings = useOurBookings().data ?? []
   const now = useNow()
@@ -77,7 +76,7 @@ export function Admin({ date, onDate }: { date: string; onDate: (d: string) => v
                       <div className="font-medium">{who ?? 'Member (private)'}</div>
                       <div className="opacity-80">{timeOf(b.start)} · {b.typeId}</div>
                       {who && b.bookingId && (
-                        <button onClick={() => cancel.mutate({ clubId: club.id, bookingIds: [b.bookingId!] })} className="absolute top-0.5 right-1 hidden rounded bg-white/20 px-1 group-hover:block">cancel</button>
+                        <button onClick={() => cancel.mutate({ clubId: club.id, bookingId: b.bookingId! })} className="absolute top-0.5 right-1 hidden rounded bg-white/20 px-1 group-hover:block">cancel</button>
                       )}
                     </div>
                   )

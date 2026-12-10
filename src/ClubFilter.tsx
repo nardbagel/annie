@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ClubId } from './clubs'
+import type { ClubId } from '../shared/types'
 import { directory } from './queries'
 import { DropdownButton } from './controls'
 

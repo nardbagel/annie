@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react'
-import type { ClubId } from './clubs'
-import { ProfileForm } from './ProfileMenu'
-import type { BookAnywhereResult, BookingRecord, IdentityAnswer, IdentityQuestion, Person } from './booking'
+import { useState } from 'react'
+import { ProfileForm, type Profile } from './ProfileMenu'
+import type { BookResult, BookingRecord, ClubOption, IdentityAnswer, IdentityQuestion } from '../shared/api'
+import type { ClubId } from '../shared/types'
 import type { MergedSlot } from './WeekCalendar'
-import { NotEnoughCourtsError, SlotInPastError, clubName, rankOptions, upcomingFor, useBook } from './queries'
+import { ApiError, clubName, rankOptions, useBook, useMyBookings } from './queries'
 import { dayOf, timeOf } from './time'
 
 const HOW = {
@@ -13,39 +13,47 @@ const HOW = {
   created: "You're new to this club, so we created a membership",
 } as const
 
-export function BookingModal({ slots, courts, flexibility, profile, onProfile, onClose, onBooked }: {
+export function BookingModal({ slots, courts, flexibility, profile, onLogin, onClose }: {
   slots: MergedSlot[]; courts: number; flexibility: Record<string, number>
-  profile: Required<Person> | null; onProfile: (p: Required<Person>) => void
-  onClose: () => void; onBooked: (clubId: ClubId, memberId: string) => void
+  profile: Profile | null; onLogin: (p: Profile) => Promise<unknown>
+  onClose: () => void
 }) {
   const [choice, setChoice] = useState(0)
   const bookMut = useBook()
+  const { data: mine = [] } = useMyBookings(!!profile)
   const busy = bookMut.isPending
-  const done: BookAnywhereResult | undefined = bookMut.data
+  const response = bookMut.data
+  const done: BookResult | undefined = response && 'booked' in response ? response.booked : undefined
+  const question: IdentityQuestion | undefined = response && 'question' in response && !busy ? response.question : undefined
   const err = bookMut.error
-  const error = !err ? undefined : err instanceof SlotInPastError ? 'That time has already started. Pick a later one.' : err instanceof NotEnoughCourtsError ? 'Someone just beat you to that time at both clubs. Pick another?' : String(err)
+  const error = !err ? undefined
+    : err instanceof ApiError && err.code === 'slot-in-past' ? 'That time has already started. Pick a later one.'
+    : err instanceof ApiError && err.code === 'not-enough-courts' ? 'Someone just beat you to that time at both clubs. Pick another?'
+    : err.message
   const slot = slots[choice]
-  const [question, setQuestion] = useState<IdentityQuestion>()
-  const answerRef = useRef<(a: IdentityAnswer) => void>(undefined)
-  const ask = (q: IdentityQuestion) => new Promise<IdentityAnswer>((resolve) => {
-    setQuestion(q)
-    answerRef.current = (a) => { setQuestion(undefined); resolve(a) }
-  })
+  const [answers, setAnswers] = useState<Partial<Record<ClubId, IdentityAnswer>>>({})
 
-  const [conflict, setConflict] = useState<{ person: Person; groups: BookingRecord[][] }>()
+  const [conflict, setConflict] = useState<BookingRecord[][]>()
+  const [replacing, setReplacing] = useState<BookingRecord[][]>()
   const slotStart = Date.parse(slot.start)
   const slotEnd = slotStart + slot.minutes * 60000
-  const overlapping = (phone: string) =>
-    upcomingFor(phone).filter((g) => Date.parse(g[0].start) < slotEnd && slotStart < Date.parse(g[0].end))
+  const overlapping = mine.filter((g) => Date.parse(g[0].start) < slotEnd && slotStart < Date.parse(g[0].end))
 
-  const book = (person: Person, replace?: BookingRecord[][]) => {
-    const groups = overlapping(person.phone)
-    if (groups.length && !replace) return setConflict({ person, groups })
+  const send = (options: ClubOption[], replace: BookingRecord[][] | undefined, given: typeof answers) =>
+    bookMut.mutate({ options, courts, replaceGroupIds: replace?.map((g) => g[0].groupId), answers: given })
+
+  const book = (replace?: BookingRecord[][]) => {
+    if (overlapping.length && !replace) return setConflict(overlapping)
     setConflict(undefined)
-    bookMut.mutate(
-      { options: rankOptions(slot.options, flexibility), courts, person, ask, replace },
-      { onSuccess: (r) => onBooked(r.clubId, r.member.id) },
-    )
+    setReplacing(replace)
+    setAnswers({})
+    send(rankOptions(slot.options, flexibility), replace, {})
+  }
+
+  const answer = (clubId: ClubId, a: IdentityAnswer) => {
+    const next = { ...answers, [clubId]: a }
+    setAnswers(next)
+    send(bookMut.variables!.options, replacing, next)
   }
 
   return (
@@ -56,7 +64,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
             <h2 className="text-xl font-semibold">You already have a court then</h2>
             <p className="mt-1 text-sm text-stone-500">This overlaps with:</p>
             <ul className="mt-3 space-y-2">
-              {conflict.groups.map((g) => (
+              {conflict.map((g) => (
                 <li key={g[0].groupId} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm">
                   <b>{dayOf(g[0].start)}, {timeOf(g[0].start)} – {timeOf(g[0].end)}</b>
                   <div className="text-stone-600">{clubName(g[0].clubId)} · {g.length > 1 ? `${g.length} courts` : `court ${g[0].courtId}`}</div>
@@ -67,11 +75,11 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
               Swap it for {timeOf(slot.start)} – {timeOf(new Date(slotEnd).toISOString())}? We'll book the new time first and only cancel the old one if that works.
             </p>
             <div className="mt-6 flex flex-col gap-2">
-              <button onClick={() => book(conflict.person, conflict.groups)} className="rounded-lg bg-emerald-600 py-2.5 font-medium text-white">Cancel old booking and book this one</button>
+              <button onClick={() => book(conflict)} className="rounded-lg bg-emerald-600 py-2.5 font-medium text-white">Cancel old booking and book this one</button>
               <button onClick={onClose} className="rounded-lg border border-stone-300 py-2.5">Keep my old booking</button>
             </div>
           </div>
-        ) : question ? <WhoAreYou q={question} answer={(a) => answerRef.current!(a)} /> : done ? (
+        ) : question ? <WhoAreYou key={`${question.clubId}:${question.tried.name}:${question.tried.phone}`} q={question} answer={(a) => answer(question.clubId, a)} /> : done ? (
           <>
             <h2 className="text-xl font-semibold">You're booked</h2>
             <p className="mt-2 text-stone-700">
@@ -82,7 +90,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
             </p>
             <p className="mt-4 rounded-lg bg-stone-100 p-3 text-sm text-stone-600">
               {HOW[done.how]}: {done.member.firstName} {done.member.lastName}, member #{done.member.id}.
-              {bookMut.variables?.replace?.length ? ' Your overlapping booking was cancelled.' : ''}
+              {bookMut.variables?.replaceGroupIds?.length ? ' Your overlapping booking was cancelled.' : ''}
               {done.skipped === 'full' && ' The other club filled up while we were booking, so we got you in here.'}
               {done.skipped === 'not-a-member' && ' Both clubs had this time; you\'re already a member here, so we booked you here.'}
               {!done.skipped && done.retried > 0 && ' A court was taken while we booked, so we used another.'}
@@ -120,12 +128,12 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
                 <p className="mt-4 rounded-lg bg-stone-100 px-3 py-2 text-sm text-stone-600">Booking as <b>{profile.name}</b> · {profile.phone}</p>
                 <div className="mt-6 flex gap-2">
                   <button type="button" onClick={onClose} className="flex-1 rounded-lg border border-stone-300 py-2.5">Cancel</button>
-                  <button type="button" disabled={busy} onClick={() => book(profile)} className="flex-1 rounded-lg bg-emerald-600 py-2.5 font-medium text-white disabled:opacity-50">{busy ? 'Booking…' : 'Book'}</button>
+                  <button type="button" disabled={busy} onClick={() => book()} className="flex-1 rounded-lg bg-emerald-600 py-2.5 font-medium text-white disabled:opacity-50">{busy ? 'Booking…' : 'Book'}</button>
                 </div>
               </>
             ) : (
               <div className="mt-4">
-                <ProfileForm initial={null} onCancel={onClose} submitLabel={busy ? 'Booking…' : 'Book'} onSave={(p) => { onProfile(p); book(p) }} />
+                <ProfileForm initial={null} onCancel={onClose} submitLabel={busy ? 'Booking…' : 'Book'} onSave={(p) => onLogin(p).then(() => book())} />
               </div>
             )}
           </div>
@@ -142,7 +150,7 @@ function WhoAreYou({ q, answer }: { q: IdentityQuestion; answer: (a: IdentityAns
   const [notThem, setNotThem] = useState(false)
   const [name, setName] = useState(q.tried.name)
   const [phone, setPhone] = useState(q.tried.phone)
-  const club = q.club.name
+  const club = clubName(q.clubId)
 
   if (retrying) {
     return (
@@ -169,10 +177,10 @@ function WhoAreYou({ q, answer }: { q: IdentityQuestion; answer: (a: IdentityAns
       <div>
         <h2 className="text-xl font-semibold">Did you mean {m.firstName} {m.lastName}?</h2>
         <p className="mt-1 text-sm text-stone-500">
-          {q.club.name} has <b>{m.firstName} {m.lastName}</b> with that phone number. You typed <b>{q.tried.name}</b>.
+          {club} has <b>{m.firstName} {m.lastName}</b> with that phone number. You typed <b>{q.tried.name}</b>.
         </p>
         <div className="mt-6 flex flex-col gap-2">
-          <button onClick={() => answer({ use: m })} className="rounded-lg bg-emerald-600 py-2.5 font-medium text-white">Yes, that's me</button>
+          <button onClick={() => answer({ use: m.id })} className="rounded-lg bg-emerald-600 py-2.5 font-medium text-white">Yes, that's me</button>
           <button onClick={() => setNotThem(true)} className="rounded-lg border border-stone-300 py-2.5">No, that's someone else</button>
         </div>
       </div>
@@ -187,7 +195,7 @@ function WhoAreYou({ q, answer }: { q: IdentityQuestion; answer: (a: IdentityAns
           <p className="mt-1 text-sm text-stone-500">{club} has {q.candidates.length > 1 ? 'members' : 'a member'} with that phone number under a different name.</p>
           <div className="mt-4 space-y-2">
             {q.candidates.map((m) => (
-              <button key={m.id} onClick={() => answer({ use: m })} className="w-full rounded-lg border border-stone-300 px-4 py-3 text-left hover:border-emerald-600 hover:bg-emerald-50">
+              <button key={m.id} onClick={() => answer({ use: m.id })} className="w-full rounded-lg border border-stone-300 px-4 py-3 text-left hover:border-emerald-600 hover:bg-emerald-50">
                 <span className="font-medium">{masked(m)}</span> <span className="text-sm text-stone-500">· member #{m.id}</span>
               </button>
             ))}
@@ -201,7 +209,7 @@ function WhoAreYou({ q, answer }: { q: IdentityQuestion; answer: (a: IdentityAns
       )}
       <div className="mt-6 flex flex-col gap-2">
         <button onClick={() => setRetrying(true)} className="rounded-lg border border-stone-300 py-2.5">Try a different name or phone</button>
-        <button onClick={() => answer({ create: true })} className="rounded-lg bg-emerald-600 py-2.5 font-medium text-white">
+        <button onClick={() => answer({ create: q.tried })} className="rounded-lg bg-emerald-600 py-2.5 font-medium text-white">
           {q.candidates.length ? "None of these, I'm new here" : `I'm new to ${club}, sign me up`}
         </button>
       </div>

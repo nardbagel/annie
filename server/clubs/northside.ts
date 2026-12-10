@@ -1,10 +1,12 @@
-import { SlotTakenError, type Booking, type CourtBlock, type ClubAdapter, type Member, type ReservationType, type Slot } from './types'
-import { HttpError, digits, request, zonedToUtc } from './util'
+import { SlotTakenError, type ClubAdapter } from './adapter.ts'
+import { clubName } from '../../shared/api.ts'
+import { type Booking, type CourtBlock, type Member, type ReservationType, type Slot } from '../../shared/types.ts'
+import { HttpError, digits, request, zonedToUtc } from './util.ts'
 
 const TZ = 'America/Denver'
 
-const BASE = '/api/northside'
-const api = <T>(path: string, init?: RequestInit) => request<T>(BASE, path, init)
+const BASE = 'https://club-a-production.up.railway.app'
+const api = <T>(path: string, init?: RequestInit) => request<T>(BASE, path, { ...init, headers: { Authorization: `Bearer ${process.env.CLUB_API_KEY}`, ...init?.headers } })
 
 interface RawMember { id: string; firstName: string; lastName: string; phone: string; email: string | null; birthDate: string | null }
 interface RawBooking { id: string; courtId: string; typeId: string; start: string; end: string; memberId: string; status: 'confirmed' | 'cancelled' }
@@ -14,7 +16,7 @@ const toBooking = (b: RawBooking): Booking => ({ ...b, clubId: 'northside', star
 
 export const northside: ClubAdapter = {
   id: 'northside',
-  name: 'Northside Racquet Club',
+  name: clubName('northside'),
 
   async listReservationTypes() {
     const { reservationTypes } = await api<{ reservationTypes: { id: string; name: string; durationMinutes: number; sport: ReservationType['sport'] }[] }>('/reservation-types')

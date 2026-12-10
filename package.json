@@ -4,11 +4,14 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "npm run dev:api & npm run dev:web; wait",
+    "dev:api": "node --watch --env-file-if-exists=.env server/main.ts",
+    "dev:web": "vite",
+    "start:api": "node --env-file-if-exists=.env server/main.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "race": "tsx scripts/race.ts"
+    "race": "node --env-file-if-exists=.env scripts/race.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",

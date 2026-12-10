@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Select, control } from './controls'
-import type { ClubId, Sport } from './clubs'
+import type { ClubId, Sport } from '../shared/types'
 import { ClubFilter } from './ClubFilter'
 import { MyBookings } from './MyBookings'
-import { directory, useMyBookings, useWeek } from './queries'
-import { ProfileMenu } from './ProfileMenu'
-import { useProfile } from './profile'
+import { directory, useAccount, useMe, useMyBookings, useWeek } from './queries'
+import { ProfileMenu, type Profile } from './ProfileMenu'
 import { Admin } from './Admin'
 import { BookingModal } from './BookingModal'
 import { WeekCalendar, mergeSlots, type MergedSlot } from './WeekCalendar'
@@ -27,12 +26,20 @@ export default function App() {
   const [picked, setPicked] = useState<MergedSlot[]>()
   const [selectedClubs, setSelectedClubs] = useState<ClubId[]>(directory.map((c) => c.id))
   const [showMine, setShowMine] = useState(false)
-  const { profile, setProfile, learnMemberId } = useProfile()
+  const { data: me } = useMe()
+  const profile = me ?? null
+  const account = useAccount()
+  const saveProfile = async (p: Profile | null) => {
+    if (!p) return account.logout.mutate()
+    if (me) return account.update.mutate(p)
+    await account.login.mutateAsync(p)
+    if (Object.keys(p.memberIds).length) await account.update.mutateAsync(p)
+  }
 
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart])
 
   const { week, loading, fetching, error } = useWeek(dates, sport, selectedClubs)
-  const { data: mine } = useMyBookings(profile?.phone)
+  const { data: mine } = useMyBookings(!!me)
 
   const maxCourts = week?.maxCourts ?? 1
   const effCourts = Math.min(courts, maxCourts)
@@ -59,7 +66,7 @@ export default function App() {
                 My bookings{upcoming > 0 && <span className="ml-1.5 rounded-full bg-emerald-600 px-1.5 text-xs text-white">{upcoming}</span>}
               </button>
             )}
-            <ProfileMenu profile={profile} onChange={setProfile} />
+            <ProfileMenu profile={profile} onChange={saveProfile} />
           </div>
         )}
       </div>
@@ -121,10 +128,10 @@ export default function App() {
       )}
 
       {picked && week && (
-        <BookingModal slots={picked} courts={effCourts} flexibility={week.flexibility} profile={profile} onProfile={setProfile}
-          onClose={() => setPicked(undefined)} onBooked={learnMemberId} />
+        <BookingModal slots={picked} courts={effCourts} flexibility={week.flexibility} profile={profile} onLogin={saveProfile}
+          onClose={() => setPicked(undefined)} />
       )}
-      {showMine && profile && <MyBookings phone={profile.phone} onClose={() => setShowMine(false)} />}
+      {showMine && profile && <MyBookings onClose={() => setShowMine(false)} />}
     </main>
   )
 }

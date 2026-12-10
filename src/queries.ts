@@ -1,51 +1,29 @@
 import { QueryClient, queryOptions, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { clubById, clubs, type ClubId, type ReservationType, type Slot, type Sport } from './clubs'
-import { bookAnywhere, cancelGroup, loadBookings, type AskIdentity, type BookingRecord, type ClubOption, type Person } from './booking'
-import { digits } from './clubs/util'
+import { directory, type BookRequest, type Person, type User } from '../shared/api'
+import type { ClubId, ReservationType, Slot, Sport } from '../shared/types'
+import { api } from './api'
 import type { DayData } from './WeekCalendar'
 import { TZ } from './time'
 
+export { ApiError } from './api'
+export { clubName, directory, rankOptions } from '../shared/api'
+
 const sameDay = (iso: string, date: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ }) === date
-
-export { NotEnoughCourtsError, SlotInPastError, rankOptions } from './booking'
-
-export const directory = clubs.map(({ id, name }) => ({ id, name }))
-export const clubName = (id: ClubId) => clubById[id].name
 
 export const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 0, gcTime: 30 * 60_000, refetchOnWindowFocus: true } },
 })
 
 export const q = {
-  courts: (club: ClubId) => queryOptions({
-    queryKey: ['courts', club], queryFn: () => clubById[club].listCourts(),
-  }),
-  types: (club: ClubId) => queryOptions({
-    queryKey: ['types', club], queryFn: () => clubById[club].listReservationTypes(),
-  }),
+  courts: (club: ClubId) => queryOptions({ queryKey: ['courts', club], queryFn: () => api.courts(club) }),
+  types: (club: ClubId) => queryOptions({ queryKey: ['types', club], queryFn: () => api.types(club) }),
   availability: (club: ClubId, date: string, typeId: string) => queryOptions({
-    queryKey: ['availability', club, date, typeId], queryFn: () => clubById[club].getAvailability(date, typeId),
+    queryKey: ['availability', club, date, typeId], queryFn: () => api.availability(club, date, typeId),
   }),
-  schedule: (club: ClubId, date: string) => queryOptions({
-    queryKey: ['schedule', club, date], queryFn: () => clubById[club].getSchedule(date),
-  }),
-  ourBookings: () => queryOptions({
-    queryKey: ['our-bookings'], queryFn: loadBookings,
-  }),
-  myBookings: (phone: string) => queryOptions({
-    queryKey: ['my-bookings', digits(phone)], queryFn: () => upcomingFor(phone),
-  }),
-}
-
-export function upcomingFor(phone: string): BookingRecord[][] {
-  const p = digits(phone)
-  const now = Date.now()
-  const groups = new Map<string, BookingRecord[]>()
-  for (const b of loadBookings()) {
-    if (b.status !== 'confirmed' || b.phone !== p || Date.parse(b.end) < now) continue
-    groups.set(b.groupId, [...(groups.get(b.groupId) ?? []), b])
-  }
-  return [...groups.values()].sort((a, b) => a[0].start.localeCompare(b[0].start))
+  schedule: (club: ClubId, date: string) => queryOptions({ queryKey: ['schedule', club, date], queryFn: () => api.schedule(club, date) }),
+  me: () => queryOptions({ queryKey: ['me'], queryFn: api.me, staleTime: Infinity }),
+  ourBookings: () => queryOptions({ queryKey: ['our-bookings'], queryFn: api.allBookings }),
+  myBookings: () => queryOptions({ queryKey: ['my-bookings'], queryFn: api.myBookings }),
 }
 
 export interface Week {
@@ -56,13 +34,14 @@ export interface Week {
 }
 
 export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
-  const ids = clubs.filter((c) => only.includes(c.id)).map((c) => c.id)
-  const meta = useQueries({ queries: ids.flatMap((id) => [q.courts(id), q.types(id)]) })
-  const metaReady = meta.every((m) => m.data)
+  const ids = directory.filter((c) => only.includes(c.id)).map((c) => c.id)
+  const courtQs = useQueries({ queries: ids.map(q.courts) })
+  const typeQs = useQueries({ queries: ids.map(q.types) })
+  const metaReady = [...courtQs, ...typeQs].every((m) => m.data)
   const perClub = ids.map((id, i) => ({
     id,
-    courts: (meta[i * 2].data as Awaited<ReturnType<typeof clubById[ClubId]['listCourts']>> | undefined)?.filter((c) => c.sports.includes(sport)) ?? [],
-    types: (meta[i * 2 + 1].data as ReservationType[] | undefined)?.filter((t) => t.sport === sport) ?? [],
+    courts: courtQs[i].data?.filter((c) => c.sports.includes(sport)) ?? [],
+    types: typeQs[i].data?.filter((t) => t.sport === sport) ?? [],
   }))
   const avail = useQueries({
     queries: perClub.flatMap((c) => dates.flatMap((date) => c.types.map((t) => q.availability(c.id, date, t.id)))),
@@ -70,7 +49,7 @@ export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
 
   const loading = !metaReady || avail.some((a) => a.isPending)
   const fetching = avail.some((a) => a.isFetching)
-  const error = [...meta, ...avail].find((r) => r.error)?.error
+  const error = [...courtQs, ...typeQs, ...avail].find((r) => r.error)?.error
 
   const slotsByDay = new Map<string, Slot[]>(dates.map((d) => [d, []]))
   for (const a of avail) for (const s of a.data ?? []) {
@@ -86,35 +65,49 @@ export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
   return { week, loading, fetching, error }
 }
 
+export function useMe() {
+  return useQuery(q.me())
+}
+
 export function useOurBookings() {
   return useQuery(q.ourBookings())
 }
 
-export function useMyBookings(phone: string | undefined) {
-  return useQuery({ ...q.myBookings(phone ?? ''), enabled: !!phone })
+export function useMyBookings(enabled: boolean) {
+  return useQuery({ ...q.myBookings(), enabled })
 }
 
 function useInvalidateBookings() {
   const qc = useQueryClient()
-  return () => Promise.all(['availability', 'schedule', 'my-bookings', 'our-bookings'].map((key) => qc.invalidateQueries({ queryKey: [key] })))
+  return () => Promise.all(['availability', 'schedule', 'my-bookings', 'our-bookings', 'me'].map((key) => qc.invalidateQueries({ queryKey: [key] })))
+}
+
+export function useAccount() {
+  const qc = useQueryClient()
+  const set = (u: User | null) => {
+    qc.setQueryData(q.me().queryKey, u)
+    return qc.invalidateQueries({ queryKey: ['my-bookings'] })
+  }
+  const login = useMutation({ mutationFn: (p: Person) => api.login(p), onSuccess: set })
+  const logout = useMutation({ mutationFn: api.logout, onSuccess: () => set(null) })
+  const update = useMutation({ mutationFn: (u: Omit<User, 'id'>) => api.updateMe(u), onSuccess: set })
+  return { login, logout, update }
 }
 
 export function useBook() {
   const invalidate = useInvalidateBookings()
   return useMutation({
-    mutationFn: async (v: { options: ClubOption[]; courts: number; person: Person; ask: AskIdentity; replace?: BookingRecord[][] }) => {
-      const r = await bookAnywhere(v.options, v.courts, v.person, v.ask)
-      for (const g of v.replace ?? []) await cancelGroup(g[0].clubId, g.map((b) => b.id))
-      return r
-    },
-    onSettled: invalidate,
+    mutationFn: (r: BookRequest) => api.book(r),
+    onSuccess: (r) => { if ('booked' in r) return invalidate() },
   })
 }
 
 export function useCancel() {
   const invalidate = useInvalidateBookings()
-  return useMutation({
-    mutationFn: (v: { clubId: ClubId; bookingIds: string[] }) => cancelGroup(v.clubId, v.bookingIds),
-    onSettled: invalidate,
-  })
+  return useMutation({ mutationFn: (groupId: string) => api.cancel(groupId), onSettled: invalidate })
+}
+
+export function useAdminCancel() {
+  const invalidate = useInvalidateBookings()
+  return useMutation({ mutationFn: (v: { clubId: ClubId; bookingId: string }) => api.adminCancel(v.clubId, v.bookingId), onSettled: invalidate })
 }
