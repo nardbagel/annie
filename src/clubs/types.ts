@@ -60,6 +60,18 @@ export interface BookingRequest {
   memberId: string
 }
 
+/** Something occupying a court, for the admin view. */
+export interface CourtBlock {
+  courtId: string
+  start: string
+  end: string
+  /** booking: a real reservation. unavailable: the club won't sell it (closed, or busy and the club hides why). */
+  kind: 'booking' | 'unavailable'
+  bookingId?: string
+  typeId?: string
+  memberName?: string
+}
+
 /** The club turned the booking down (someone else got there first, etc). */
 export class SlotTakenError extends Error {}
 
@@ -75,4 +87,6 @@ export interface ClubAdapter {
   createMember(m: NewMember): Promise<Member>
   book(req: BookingRequest): Promise<Booking>
   cancel(bookingId: string): Promise<void>
+  /** Everything we can see on every court that day. */
+  getSchedule(date: string): Promise<CourtBlock[]>
 }

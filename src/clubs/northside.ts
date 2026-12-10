@@ -1,5 +1,7 @@
-import { SlotTakenError, type Booking, type ClubAdapter, type Member, type ReservationType, type Slot } from './types'
-import { HttpError, digits, request } from './util'
+import { SlotTakenError, type Booking, type CourtBlock, type ClubAdapter, type Member, type ReservationType, type Slot } from './types'
+import { HttpError, digits, request, zonedToUtc } from './util'
+
+const TZ = 'America/Denver' // per the spec; Northside doesn't publish it
 
 const BASE = '/api/northside'
 const api = <T>(path: string, init?: RequestInit) => request<T>(BASE, path, init)
@@ -73,5 +75,35 @@ export const northside: ClubAdapter = {
 
   async cancel(bookingId) {
     await api(`/bookings/${encodeURIComponent(bookingId)}`, { method: 'DELETE' })
+  },
+
+  // Northside only shows our own bookings. Everything else is inferred as
+  // "unavailable": time inside club hours that no open slot covers.
+  async getSchedule(date) {
+    const [courts, types, { bookings }] = await Promise.all([
+      this.listCourts(), this.listReservationTypes(),
+      api<{ bookings: (RawBooking & { memberName: string })[] }>(`/bookings?date=${date}`),
+    ])
+    const slots = (await Promise.all(types.map((t) => this.getAvailability(date, t.id)))).flat()
+    const blocks: CourtBlock[] = bookings
+      .filter((b) => b.status === 'confirmed')
+      .map((b) => ({ ...toBooking(b), kind: 'booking', bookingId: b.id, memberName: b.memberName }))
+    const open = zonedToUtc(date, '07:00', TZ).getTime()
+    const close = zonedToUtc(date, '22:00', TZ).getTime()
+    const step = 15 * 60000
+    for (const c of courts) {
+      const free = slots.filter((s) => s.courtId === c.id).map((s) => [Date.parse(s.start), Date.parse(s.end)])
+      const mine = blocks.filter((b) => b.courtId === c.id).map((b) => [Date.parse(b.start), Date.parse(b.end)])
+      let runStart: number | null = null
+      for (let t = open; t <= close; t += step) {
+        const taken = t < close && !free.some(([a, b]) => a <= t && t < b) && !mine.some(([a, b]) => a <= t && t < b)
+        if (taken && runStart === null) runStart = t
+        if (!taken && runStart !== null) {
+          blocks.push({ courtId: c.id, start: new Date(runStart).toISOString(), end: new Date(t).toISOString(), kind: 'unavailable' })
+          runStart = null
+        }
+      }
+    }
+    return blocks
   },
 }

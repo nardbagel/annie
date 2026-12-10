@@ -1,4 +1,4 @@
-import { SlotTakenError, type Booking, type ClubAdapter, type Court, type Member, type ReservationType, type Slot, type Sport } from './types'
+import { SlotTakenError, type Booking, type CourtBlock, type ClubAdapter, type Court, type Member, type ReservationType, type Slot, type Sport } from './types'
 import { HttpError, digits, request, toZonedIso, zonedToUtc } from './util'
 
 const BASE = '/api/riverside/v1'
@@ -45,7 +45,7 @@ async function syncMembers() {
   }
 }
 
-async function toBooking(r: RawReservation): Promise<Booking> {
+function toBooking(r: RawReservation): Booking {
   const start = new Date(r.start)
   return {
     id: String(r.reservationId), clubId: 'riverside', courtId: String(r.courtNumber), typeId: r.activity,
@@ -114,6 +114,7 @@ export const riverside: ClubAdapter = {
   },
 
   async getMember(id) {
+    if (!/^\d+$/.test(id)) return null // member numbers are integers
     try {
       return toMember(await api<RawMember>(`/members/${encodeURIComponent(id)}`))
     } catch (e) {
@@ -132,25 +133,49 @@ export const riverside: ClubAdapter = {
     const [f, acts] = await Promise.all([getFacility(), getActivities()])
     const act = acts.find((a) => a.code === req.typeId)
     if (!act) throw new Error(`Unknown activity ${req.typeId}`)
+    let r: RawReservation
     try {
-      const r = await api<RawReservation>('/reservations', {
+      r = await api<RawReservation>('/reservations', {
         method: 'POST',
         body: JSON.stringify({
           courtNumber: Number(req.courtId), activity: req.typeId, length: act.length,
           start: toZonedIso(new Date(req.start), f.timezone), memberNumber: Number(req.memberId),
         }),
       })
-      return toBooking(r)
     } catch (e) {
-      // Riverside doesn't document a conflict status; treat a 400/409 mentioning a clash as taken.
-      if (e instanceof HttpError && (e.status === 409 || /conflict|unavailable|taken|overlap/i.test(JSON.stringify(e.body)))) {
-        throw new SlotTakenError('Court already booked')
-      }
+      if (e instanceof HttpError && e.status === 409) throw new SlotTakenError('Court already booked')
       throw e
     }
+    // Riverside accepts overlapping reservations on the same court (verified: two identical
+    // POSTs both return 201). So we check the schedule after booking. The rule is that the
+    // earliest reservation (lowest id) keeps the court. Two racing clients reach the same
+    // verdict without talking to each other, and the loser cancels its own reservation.
+    const date = toZonedIso(new Date(req.start), f.timezone).slice(0, 10)
+    const { reservations } = await api<{ reservations: RawReservation[] }>(`/schedule?date=${date}`)
+    const s0 = Date.parse(r.start), e0 = s0 + r.length * 60000
+    const beaten = reservations.some((o) =>
+      o.status === 'booked' && o.courtNumber === r.courtNumber && o.reservationId < r.reservationId &&
+      Date.parse(o.start) < e0 && s0 < Date.parse(o.start) + o.length * 60000)
+    if (beaten) {
+      await this.cancel(String(r.reservationId))
+      throw new SlotTakenError('Court already booked')
+    }
+    return toBooking(r)
   },
 
   async cancel(bookingId) {
     await api(`/reservations/${encodeURIComponent(bookingId)}/cancel`, { method: 'POST' })
+  },
+
+  // The schedule shows every reservation, but not who holds it.
+  async getSchedule(date) {
+    const { reservations } = await api<{ reservations: RawReservation[] }>(`/schedule?date=${date}`)
+    return reservations.filter((r) => r.status === 'booked').map((r): CourtBlock => {
+      const start = new Date(r.start)
+      return {
+        courtId: String(r.courtNumber), kind: 'booking', bookingId: String(r.reservationId), typeId: r.activity,
+        start: start.toISOString(), end: new Date(start.getTime() + r.length * 60000).toISOString(),
+      }
+    })
   },
 }
