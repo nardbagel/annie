@@ -68,7 +68,9 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
             <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
               <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-medium text-emerald-900">{slot.minutes} min</span>
               <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">{courts > 1 ? `${courts} courts` : '1 court'}</span>
-              <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">we'll pick the club</span>
+              <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">
+                {slot.options.length === 1 ? clubById[slot.options[0].clubId].name : "we'll pick the club"}
+              </span>
             </div>
 
             {slots.length > 1 && (
