@@ -33,6 +33,23 @@ function splitName(name: string) {
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}]/gu, '')
 const same = (a: string, b: string) => norm(a) === norm(b)
 
+/**
+ * Clubs hold duplicate records for one person (Riverside has "Kevin O'Brien" and "Kevin OBrien",
+ * same phone). Prefer the record that most recently had a booking, then the most recently updated.
+ * Booking history comes from our own log: neither club tells us who holds other bookings.
+ */
+export function mostRecent(members: Member[], clubId: ClubId): Member[] {
+  const lastBooked = new Map<string, string>()
+  for (const b of loadBookings()) {
+    if (b.clubId === clubId && b.start > (lastBooked.get(b.memberId) ?? '')) lastBooked.set(b.memberId, b.start)
+  }
+  const key = (m: Member) => [lastBooked.get(m.id) ?? '', m.updatedAt ?? ''] as const
+  return [...members].sort((a, b) => {
+    const [ab, au] = key(a), [bb, bu] = key(b)
+    return bb.localeCompare(ab) || bu.localeCompare(au)
+  })
+}
+
 /** What we ask the player when we can't match them for sure. */
 export interface IdentityQuestion {
   club: ClubAdapter
@@ -66,7 +83,7 @@ export async function resolveMember(club: ClubAdapter, person: Person, ask: AskI
       if (there && there.phone === phone) ({ firstName, lastName } = there)
     }
 
-    const byPhone = await club.findMembers({ phone })
+    const byPhone = mostRecent(await club.findMembers({ phone }), club.id)
     const exact = byPhone.find((m) => same(m.firstName, firstName) && same(m.lastName, lastName))
     if (exact) return { member: exact, how: 'name-and-phone' }
 
@@ -174,4 +191,11 @@ export async function bookAnywhere(options: ClubOption[], count: number, person:
     if (r) return r
   }
   throw last instanceof NeedsIdentity ? new NotEnoughCourtsError('No courts left') : last
+}
+
+/** Cancel bookings at one club and mark them in our log. */
+export async function cancelGroup(clubId: ClubId, ids: string[]) {
+  const club = clubById[clubId]
+  await Promise.all(ids.map((id) => club.cancel(id)))
+  ids.forEach((id) => markCancelled(clubId, id))
 }

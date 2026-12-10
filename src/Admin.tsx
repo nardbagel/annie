@@ -1,41 +1,29 @@
-import { useEffect, useState } from 'react'
-import { clubs, type ClubAdapter, type Court, type CourtBlock } from './clubs'
-import { loadBookings, markCancelled } from './booking'
+import { useQueries } from '@tanstack/react-query'
+import { clubs, type Court, type CourtBlock } from './clubs'
+import { loadBookings } from './booking'
+import { q, useCancel } from './queries'
 import { clock, minutesOfDay, timeOf } from './time'
 
 const DAY_START = 7 * 60
 const DAY_END = 22 * 60
 const PX_PER_MIN = 1.2
 
-interface ClubSchedule { club: ClubAdapter; courts: Court[]; blocks: CourtBlock[] }
-
 export function Admin({ date }: { date: string }) {
-  const [data, setData] = useState<ClubSchedule[]>([])
-  const [error, setError] = useState<string>()
-  const [tick, setTick] = useState(0)
-
-  useEffect(() => {
-    let live = true
-    Promise.all(clubs.map(async (club) => ({ club, courts: await club.listCourts(), blocks: await club.getSchedule(date) })))
-      .then((d) => live && setData(d), (e) => live && setError(String(e)))
-    return () => { live = false }
-  }, [date, tick])
+  const courtQs = useQueries({ queries: clubs.map((c) => q.courts(c.id)) })
+  const schedQs = useQueries({ queries: clubs.map((c) => q.schedule(c.id, date)) })
+  const cancel = useCancel()
+  const error = [...courtQs, ...schedQs].find((r) => r.error)?.error
+  const data = clubs.map((club, i) => ({ club, courts: (courtQs[i].data ?? []) as Court[], blocks: (schedQs[i].data ?? []) as CourtBlock[] }))
 
   // Fill in who holds bookings the club won't name (Riverside) from our own log.
   const ours = new Map(loadBookings().map((b) => [`${b.clubId}:${b.id}`, b]))
-
-  async function cancel(club: ClubAdapter, id: string) {
-    await club.cancel(id)
-    markCancelled(club.id, id)
-    setTick((t) => t + 1)
-  }
 
   const hours: number[] = []
   for (let t = DAY_START; t < DAY_END; t += 60) hours.push(t)
 
   return (
     <div className="mt-6 space-y-6">
-      {error && <p className="text-red-600">{error}</p>}
+      {error && <p className="text-red-600">{String(error)}</p>}
       {data.map(({ club, courts, blocks }) => (
         <section key={club.id} className="rounded-xl border border-stone-200 bg-white shadow-sm">
           <h2 className="border-b border-stone-200 px-4 py-3 font-semibold">{club.name}</h2>
@@ -66,7 +54,7 @@ export function Admin({ date }: { date: string }) {
                       <div className="font-medium">{who ?? 'Member (private)'}</div>
                       <div className="opacity-80">{timeOf(b.start)} · {b.typeId}</div>
                       {who && b.bookingId && (
-                        <button onClick={() => cancel(club, b.bookingId!)} className="absolute top-0.5 right-1 hidden rounded bg-white/20 px-1 group-hover:block">cancel</button>
+                        <button onClick={() => cancel.mutate({ clubId: club.id, bookingIds: [b.bookingId!] })} className="absolute top-0.5 right-1 hidden rounded bg-white/20 px-1 group-hover:block">cancel</button>
                       )}
                     </div>
                   )

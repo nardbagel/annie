@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
-import { clubs, type ClubId, type ReservationType, type Sport } from './clubs'
+import { useMemo, useState } from 'react'
+import { clubs, type ClubId, type Sport } from './clubs'
 import { ClubFilter } from './ClubFilter'
-import { MyBookings, upcomingFor } from './MyBookings'
+import { MyBookings } from './MyBookings'
+import { useMyBookings, useWeek } from './queries'
 import { ProfileMenu } from './ProfileMenu'
 import { useProfile } from './profile'
 import { Admin } from './Admin'
 import { BookingModal } from './BookingModal'
-import { WeekCalendar, mergeSlots, type DayData, type MergedSlot } from './WeekCalendar'
+import { WeekCalendar, mergeSlots, type MergedSlot } from './WeekCalendar'
 import { today } from './time'
 
 const isAdmin = new URLSearchParams(location.search).has('admin')
@@ -17,64 +18,22 @@ const addDays = (date: string, n: number) => {
   return d.toISOString().slice(0, 10)
 }
 
-interface Week {
-  days: DayData[]
-  types: Map<string, ReservationType> // `${clubId}:${typeId}`
-  courtsBySport: Record<string, number> // max courts at any single club
-  flexibility: Record<string, number> // how many sports each club's courts serve
-}
-
-async function loadWeek(dates: string[], sport: Sport, only: ClubId[]): Promise<Week> {
-  const perClub = await Promise.all(clubs.filter((c) => only.includes(c.id)).map(async (club) => {
-    const [courts, allTypes] = await Promise.all([club.listCourts(), club.listReservationTypes()])
-    const types = allTypes.filter((t) => t.sport === sport)
-    const mine = courts.filter((c) => c.sports.includes(sport))
-    const byDay = await Promise.all(dates.map(async (date) =>
-      (await Promise.all(types.map((t) => club.getAvailability(date, t.id)))).flat()))
-    return { club, types, count: mine.length, flex: Math.max(...mine.map((c) => c.sports.length)), byDay }
-  }))
-  return {
-    days: dates.map((date, i) => ({ date, slots: perClub.flatMap((c) => c.byDay[i]) })),
-    types: new Map(perClub.flatMap((c) => c.types.map((t) => [`${c.club.id}:${t.id}`, t] as const))),
-    courtsBySport: { [sport]: Math.max(...perClub.map((c) => c.count)) },
-    flexibility: Object.fromEntries(perClub.map((c) => [c.club.id, c.flex])),
-  }
-}
-
 export default function App() {
   const [weekStart, setWeekStart] = useState(today())
   const [sport, setSport] = useState<Sport>('tennis')
   const [courts, setCourts] = useState(1)
   const [length, setLength] = useState<number | 'any'>('any')
-  const [week, setWeek] = useState<Week>()
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string>()
   const [picked, setPicked] = useState<MergedSlot[]>()
-  const [tick, setTick] = useState(0)
   const [selectedClubs, setSelectedClubs] = useState<ClubId[]>(clubs.map((c) => c.id))
   const [showMine, setShowMine] = useState(false)
   const { profile, setProfile, learnMemberId } = useProfile()
 
-  useEffect(() => {
-    const refresh = () => document.visibilityState === 'visible' && setTick((t) => t + 1)
-    document.addEventListener('visibilitychange', refresh)
-    return () => document.removeEventListener('visibilitychange', refresh)
-  }, [])
-
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart])
 
-  useEffect(() => {
-    if (isAdmin) return
-    let live = true
-    setLoading(true)
-    setError(undefined)
-    loadWeek(dates, sport, selectedClubs)
-      .then((w) => live && setWeek(w), (e) => live && setError(String(e)))
-      .finally(() => live && setLoading(false))
-    return () => { live = false }
-  }, [dates, sport, selectedClubs, tick])
+  const { week, loading, fetching, error } = useWeek(dates, sport, selectedClubs)
+  const { data: mine } = useMyBookings(profile?.phone)
 
-  const maxCourts = week?.courtsBySport[sport] ?? 1
+  const maxCourts = week?.maxCourts ?? 1
   const effCourts = Math.min(courts, maxCourts) // filtering clubs can lower the ceiling
   // Lengths come from the clubs' reservation types (e.g. pickleball 45 at both, 90 at one).
   const lengths = useMemo(
@@ -87,7 +46,7 @@ export default function App() {
     return effLength === 'any' ? all : all.filter((s) => s.minutes === effLength)
   }, [week, effCourts, effLength])
   const canGoBack = weekStart > today()
-  const upcoming = useMemo(() => (profile ? upcomingFor(profile.phone).length : 0), [profile, tick])
+  const upcoming = mine?.length ?? 0
 
   return (
     <main className="mx-auto max-w-6xl p-6 font-sans text-stone-900">
@@ -147,8 +106,9 @@ export default function App() {
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-stone-100" /> unavailable</span>
             <span className="ml-auto text-stone-400">Both clubs, one calendar. We pick the court.</span>
           </div>
-          {error && <p className="mt-4 text-red-600">{error}</p>}
+          {error && <p className="mt-4 text-red-600">{String(error)}</p>}
           <div className={`mt-4 transition-opacity ${loading ? 'opacity-50' : ''}`}>
+            {fetching && !loading && <p className="mb-1 text-right text-[11px] text-stone-400">refreshing…</p>}
             <WeekCalendar dates={dates} slots={merged} onPick={setPicked} />
           </div>
         </>
@@ -156,9 +116,9 @@ export default function App() {
 
       {picked && week && (
         <BookingModal slots={picked} courts={effCourts} flexibility={week.flexibility} profile={profile} onProfile={setProfile}
-          onClose={() => setPicked(undefined)} onBooked={(clubId, id) => { learnMemberId(clubId, id); setTick((t) => t + 1) }} />
+          onClose={() => setPicked(undefined)} onBooked={learnMemberId} />
       )}
-      {showMine && profile && <MyBookings phone={profile.phone} onClose={() => setShowMine(false)} onChanged={() => setTick((t) => t + 1)} />}
+      {showMine && profile && <MyBookings phone={profile.phone} onClose={() => setShowMine(false)} />}
     </main>
   )
 }

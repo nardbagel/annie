@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
 import { clubById, type ClubId } from './clubs'
 import { ProfileForm } from './ProfileMenu'
-import { bookAnywhere, NotEnoughCourtsError, SlotInPastError, rankOptions, type BookAnywhereResult, type IdentityAnswer, type IdentityQuestion, type Person } from './booking'
+import { NotEnoughCourtsError, SlotInPastError, rankOptions, type BookAnywhereResult, type IdentityAnswer, type IdentityQuestion, type Person } from './booking'
 import type { MergedSlot } from './WeekCalendar'
+import { useBook } from './queries'
 import { dayOf, timeOf } from './time'
 
 const HOW = {
@@ -18,9 +19,11 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
   onClose: () => void; onBooked: (clubId: ClubId, memberId: string) => void
 }) {
   const [choice, setChoice] = useState(0)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
-  const [done, setDone] = useState<BookAnywhereResult>()
+  const bookMut = useBook()
+  const busy = bookMut.isPending
+  const done: BookAnywhereResult | undefined = bookMut.data
+  const err = bookMut.error
+  const error = !err ? undefined : err instanceof SlotInPastError ? 'That time has already started. Pick a later one.' : err instanceof NotEnoughCourtsError ? 'Someone just beat you to that time at both clubs. Pick another?' : String(err)
   const slot = slots[choice]
   const [question, setQuestion] = useState<IdentityQuestion>()
   const answerRef = useRef<(a: IdentityAnswer) => void>(undefined)
@@ -30,19 +33,11 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
     answerRef.current = (a) => { setQuestion(undefined); resolve(a) }
   })
 
-  async function book(person: Person) {
-    setBusy(true)
-    setError(undefined)
-    try {
-      const r = await bookAnywhere(rankOptions(slot.options, flexibility), courts, person, ask)
-      setDone(r)
-      onBooked(r.clubId, r.member.id)
-    } catch (err) {
-      setError(err instanceof SlotInPastError ? 'That time has already started. Pick a later one.' : err instanceof NotEnoughCourtsError ? 'Someone just beat you to that time at both clubs. Pick another?' : String(err))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const book = (person: Person) =>
+    bookMut.mutate(
+      { options: rankOptions(slot.options, flexibility), courts, person, ask },
+      { onSuccess: (r) => onBooked(r.clubId, r.member.id) },
+    )
 
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-stone-900/40 p-4" onClick={onClose}>

@@ -33,6 +33,8 @@ export interface Member {
   phone: string // digits only, 10-digit US
   email: string | null
   birthDate: string | null
+  /** When the club last changed this record, if the club tells us. */
+  updatedAt?: string
 }
 
 export interface NewMember {

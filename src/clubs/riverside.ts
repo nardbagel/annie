@@ -21,6 +21,7 @@ function sportOf(a: RawActivity): Sport | null {
 const toMember = (m: RawMember): Member => ({
   id: String(m.memberNumber), firstName: m.firstName, lastName: m.lastName,
   phone: digits(m.phone), email: m.email, birthDate: m.dateOfBirth,
+  updatedAt: new Date(m.updatedAt).toISOString(),
 })
 
 let facility: Promise<RawFacility> | undefined

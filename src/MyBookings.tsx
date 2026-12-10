@@ -1,34 +1,12 @@
-import { useState } from 'react'
 import { clubById } from './clubs'
-import { digits } from './clubs/util'
-import { loadBookings, markCancelled, type BookingRecord } from './booking'
+import type { BookingRecord } from './booking'
+import { useCancel, useMyBookings } from './queries'
 import { dayOf, timeOf } from './time'
 
-/** Upcoming, still-confirmed bookings for this phone number, grouped (multi-court bookings stay together). */
-export function upcomingFor(phone: string): BookingRecord[][] {
-  const p = digits(phone)
-  const now = Date.now()
-  const groups = new Map<string, BookingRecord[]>()
-  for (const b of loadBookings()) {
-    if (b.status !== 'confirmed' || b.phone !== p || Date.parse(b.end) < now) continue
-    groups.set(b.groupId, [...(groups.get(b.groupId) ?? []), b])
-  }
-  return [...groups.values()].sort((a, b) => a[0].start.localeCompare(b[0].start))
-}
-
-export function MyBookings({ phone, onClose, onChanged }: { phone: string; onClose: () => void; onChanged: () => void }) {
-  const [groups, setGroups] = useState(() => upcomingFor(phone))
-  const [busy, setBusy] = useState<string>()
-
-  async function cancel(group: BookingRecord[]) {
-    setBusy(group[0].groupId)
-    const club = clubById[group[0].clubId]
-    await Promise.all(group.map((b) => club.cancel(b.id)))
-    group.forEach((b) => markCancelled(b.clubId, b.id))
-    setGroups(upcomingFor(phone))
-    setBusy(undefined)
-    onChanged()
-  }
+export function MyBookings({ phone, onClose }: { phone: string; onClose: () => void }) {
+  const { data: groups = [], isPending } = useMyBookings(phone)
+  const cancel = useCancel()
+  const cancelling = (g: BookingRecord[]) => cancel.isPending && cancel.variables?.bookingIds[0] === g[0].id
 
   return (
     <div className="fixed inset-0 z-10 flex justify-end bg-stone-900/30" onClick={onClose}>
@@ -37,7 +15,8 @@ export function MyBookings({ phone, onClose, onChanged }: { phone: string; onClo
           <h2 className="text-xl font-semibold">Upcoming</h2>
           <button onClick={onClose} className="text-stone-400 hover:text-stone-900">✕</button>
         </div>
-        {groups.length === 0 && <p className="mt-6 text-sm text-stone-500">Nothing booked yet. Pick a green time to get on court.</p>}
+        {!isPending && groups.length === 0 && <p className="mt-6 text-sm text-stone-500">Nothing booked yet. Pick a green time to get on court.</p>}
+        {cancel.error && <p className="mt-4 text-sm text-red-600">{String(cancel.error)}</p>}
         <ul className="mt-4 space-y-3">
           {groups.map((g) => {
             const b = g[0]
@@ -48,8 +27,9 @@ export function MyBookings({ phone, onClose, onChanged }: { phone: string; onClo
                 <div className="text-lg font-semibold">{timeOf(b.start)} <span className="text-sm font-normal text-stone-500">· {mins} min</span></div>
                 <div className="mt-1 text-sm">{clubById[b.clubId].name}</div>
                 <div className="text-xs text-stone-500">{g.length > 1 ? `${g.length} courts: ${g.map((x) => x.courtId).join(', ')}` : `Court ${b.courtId}`}</div>
-                <button disabled={busy === b.groupId} onClick={() => cancel(g)} className="mt-3 text-sm text-red-600 hover:underline disabled:opacity-50">
-                  {busy === b.groupId ? 'Cancelling…' : 'Cancel booking'}
+                <button disabled={cancelling(g)} onClick={() => cancel.mutate({ clubId: b.clubId, bookingIds: g.map((x) => x.id) })}
+                  className="mt-3 text-sm text-red-600 hover:underline disabled:opacity-50">
+                  {cancelling(g) ? 'Cancelling…' : 'Cancel booking'}
                 </button>
               </li>
             )
