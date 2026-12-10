@@ -137,6 +137,7 @@ export interface BookAnywhereResult extends BookResult {
 }
 
 class NeedsIdentity extends Error {}
+export class SlotInPastError extends Error {}
 const dontAsk: AskIdentity = () => Promise.reject(new NeedsIdentity())
 
 /**
@@ -146,6 +147,9 @@ const dontAsk: AskIdentity = () => Promise.reject(new NeedsIdentity())
  * Either pass moves on to the next club if a club turns the booking down.
  */
 export async function bookAnywhere(options: ClubOption[], count: number, person: Person, ask: AskIdentity): Promise<BookAnywhereResult> {
+  if (options.some((o) => o.candidates.some((c) => Date.parse(c.start) <= Date.now()))) {
+    throw new SlotInPastError('That time has already started')
+  }
   let last: unknown
   let firstSkip: BookAnywhereResult['skipped']
   const attempt = async (o: ClubOption, i: number, asker: AskIdentity) => {

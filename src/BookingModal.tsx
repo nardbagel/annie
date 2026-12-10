@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { clubById, type ClubId } from './clubs'
 import { ProfileForm } from './ProfileMenu'
-import { bookAnywhere, NotEnoughCourtsError, rankOptions, type BookAnywhereResult, type IdentityAnswer, type IdentityQuestion, type Person } from './booking'
+import { bookAnywhere, NotEnoughCourtsError, SlotInPastError, rankOptions, type BookAnywhereResult, type IdentityAnswer, type IdentityQuestion, type Person } from './booking'
 import type { MergedSlot } from './WeekCalendar'
 import { dayOf, timeOf } from './time'
 
@@ -38,7 +38,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
       setDone(r)
       onBooked(r.clubId, r.member.id)
     } catch (err) {
-      setError(err instanceof NotEnoughCourtsError ? 'Someone just beat you to that time at both clubs. Pick another?' : String(err))
+      setError(err instanceof SlotInPastError ? 'That time has already started. Pick a later one.' : err instanceof NotEnoughCourtsError ? 'Someone just beat you to that time at both clubs. Pick another?' : String(err))
     } finally {
       setBusy(false)
     }

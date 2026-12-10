@@ -54,6 +54,12 @@ export default function App() {
   const [showMine, setShowMine] = useState(false)
   const { profile, setProfile, learnMemberId } = useProfile()
 
+  useEffect(() => {
+    const refresh = () => document.visibilityState === 'visible' && setTick((t) => t + 1)
+    document.addEventListener('visibilitychange', refresh)
+    return () => document.removeEventListener('visibilitychange', refresh)
+  }, [])
+
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart])
 
   useEffect(() => {

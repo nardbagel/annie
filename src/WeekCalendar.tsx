@@ -1,6 +1,6 @@
 import type { ClubId, ReservationType, Slot } from './clubs'
 import type { ClubOption } from './booking'
-import { TZ, clock, minutesOfDay } from './time'
+import { TZ, clock, minutesOfDay, useNow } from './time'
 
 const STEP = 15
 const DAY_START = 7 * 60
@@ -49,7 +49,9 @@ export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots:
     starts.set(k, [...(starts.get(k) ?? []), s].sort((a, b) => a.minutes - b.minutes))
     for (let x = t; x < t + s.minutes; x += STEP) covered.add(`${s.date}|${x}`)
   }
-  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: TZ })
+  const now = useNow()
+  const todayStr = new Date(now).toLocaleDateString('en-CA', { timeZone: TZ })
+  const nowMin = minutesOfDay(new Date(now).toISOString())
 
   return (
     <section className="overflow-x-auto rounded-xl border border-stone-200 bg-white shadow-sm">
@@ -70,15 +72,29 @@ export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots:
             <div key={t} className="contents">
               <div className={`pr-2 text-right text-[10px] leading-4 text-stone-400 ${onHour ? 'border-t border-stone-200' : ''}`}>{onHour ? clock(t) : ''}</div>
               {dates.map((d) => {
-                const here = starts.get(`${d}|${t}`)
+                // Drop anything that has started since the page loaded.
+                const here = starts.get(`${d}|${t}`)?.filter((s) => Date.parse(s.start) > now)
+                const past = d < todayStr || (d === todayStr && t + STEP <= nowMin)
+                const nowLine = d === todayStr && nowMin >= t && nowMin < t + STEP
                 const cls = `mx-px my-px h-4 rounded-sm ${onHour ? 'mt-0.5' : ''}`
-                return here ? (
-                  <button key={d} onClick={() => onPick(here)} title={`${clock(t)} · ${here.map((s) => s.minutes).join(' or ')} min`}
-                    className={`${cls} truncate bg-emerald-400 px-1 text-left text-[10px] leading-4 text-emerald-950 hover:bg-emerald-600 hover:text-white`}>
+                const cell = here?.length ? (
+                  <button onClick={() => onPick(here)} title={`${clock(t)} · ${here.map((s) => s.minutes).join(' or ')} min`}
+                    className={`${cls} block w-[calc(100%-2px)] truncate bg-emerald-400 px-1 text-left text-[10px] leading-4 text-emerald-950 hover:bg-emerald-600 hover:text-white`}>
                     {clock(t)}
                   </button>
                 ) : (
-                  <div key={d} className={`${cls} ${covered.has(`${d}|${t}`) ? 'bg-emerald-100' : 'bg-stone-100'}`} />
+                  <div className={`${cls} ${past ? 'bg-stone-50' : covered.has(`${d}|${t}`) ? 'bg-emerald-100' : 'bg-stone-100'}`} />
+                )
+                return (
+                  <div key={d} className="relative">
+                    {cell}
+                    {nowLine && (
+                      <div className="pointer-events-none absolute inset-x-0 z-[1] flex items-center" style={{ top: `${((nowMin - t) / STEP) * 100}%` }}>
+                        <span className="-ml-1 size-2 rounded-full bg-rose-500" />
+                        <span className="h-0.5 flex-1 bg-rose-500" />
+                      </div>
+                    )}
+                  </div>
                 )
               })}
             </div>

@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+
 export const TZ = 'America/Denver'
 
 export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
@@ -16,3 +18,13 @@ export const timeOf = (iso: string) => clock(minutesOfDay(iso))
 
 export const dayOf = (iso: string) =>
   new Date(iso).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric' })
+
+/** Current time, re-rendering every 30s so past slots lock and the now-line moves. */
+export function useNow(intervalMs = 30_000) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs)
+    return () => clearInterval(id)
+  }, [intervalMs])
+  return now
+}
