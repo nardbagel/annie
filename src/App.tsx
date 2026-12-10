@@ -45,6 +45,7 @@ export default function App() {
   const [weekStart, setWeekStart] = useState(today())
   const [sport, setSport] = useState<Sport>('tennis')
   const [courts, setCourts] = useState(1)
+  const [length, setLength] = useState<number | 'any'>('any')
   const [week, setWeek] = useState<Week>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
@@ -75,7 +76,22 @@ export default function App() {
 
   const maxCourts = week?.courtsBySport[sport] ?? 1
   const effCourts = Math.min(courts, maxCourts) // filtering clubs can lower the ceiling
-  const merged = useMemo(() => (week ? mergeSlots(week.days, week.types, effCourts) : []), [week, effCourts])
+  // Lengths come from the clubs, not from us: tennis is 60 at both; pickleball is 45 at both
+  // plus a 90 that only Riverside sells. Label lengths that not every club offers.
+  const lengths = useMemo(() => {
+    const byMin = new Map<number, Set<string>>()
+    for (const [key, t] of week?.types ?? []) {
+      const club = clubs.find((c) => c.id === key.split(':')[0])!
+      byMin.set(t.durationMinutes, (byMin.get(t.durationMinutes) ?? new Set()).add(club.name.split(' ')[0]))
+    }
+    const all = new Set([...(week?.types.keys() ?? [])].map((k) => k.split(':')[0])).size
+    return [...byMin].sort(([a], [b]) => a - b).map(([min, cs]) => ({ min, only: cs.size < all ? [...cs].join(', ') : undefined }))
+  }, [week])
+  const effLength = length !== 'any' && lengths.some((l) => l.min === length) ? length : 'any'
+  const merged = useMemo(() => {
+    const all = week ? mergeSlots(week.days, week.types, effCourts) : []
+    return effLength === 'any' ? all : all.filter((s) => s.minutes === effLength)
+  }, [week, effCourts, effLength])
   const canGoBack = weekStart > today()
   const upcoming = useMemo(() => (profile ? upcomingFor(profile.phone).length : 0), [profile, tick])
 
@@ -110,6 +126,14 @@ export default function App() {
                   <button key={s} onClick={() => setSport(s)} className={`rounded-md px-4 py-1.5 capitalize ${s === sport ? 'bg-stone-900 text-white' : ''}`}>{s}</button>
                 ))}
               </div>
+              {lengths.length > 0 && (
+                <select disabled={lengths.length === 1} value={lengths.length === 1 ? lengths[0].min : effLength} onChange={(e) => setLength(e.target.value === 'any' ? 'any' : Number(e.target.value))} className="rounded-lg border border-stone-300 px-3 py-2 disabled:text-stone-500">
+                  {lengths.length > 1 && <option value="any">Any length</option>}
+                  {lengths.map((l) => (
+                    <option key={l.min} value={l.min}>{l.min} min{l.only ? ` · ${l.only} only` : ''}</option>
+                  ))}
+                </select>
+              )}
               <ClubFilter selected={selectedClubs} onChange={setSelectedClubs} />
               <select value={effCourts} onChange={(e) => setCourts(Number(e.target.value))} className="rounded-lg border border-stone-300 px-3 py-2">
                 {Array.from({ length: maxCourts }, (_, i) => i + 1).map((n) => (
