@@ -1,14 +1,14 @@
 import { useQueries } from '@tanstack/react-query'
-import { clubs, type Court, type CourtBlock } from './clubs'
+import { clubById, clubs, type Court, type CourtBlock } from './clubs'
 import { loadBookings } from './booking'
 import { q, useCancel } from './queries'
-import { clock, minutesOfDay, timeOf } from './time'
+import { TZ, clock, dayOf, minutesOfDay, timeOf } from './time'
 
 const DAY_START = 7 * 60
 const DAY_END = 22 * 60
 const PX_PER_MIN = 1.2
 
-export function Admin({ date }: { date: string }) {
+export function Admin({ date, onDate }: { date: string; onDate: (d: string) => void }) {
   const courtQs = useQueries({ queries: clubs.map((c) => q.courts(c.id)) })
   const schedQs = useQueries({ queries: clubs.map((c) => q.schedule(c.id, date)) })
   const cancel = useCancel()
@@ -21,9 +21,33 @@ export function Admin({ date }: { date: string }) {
   const hours: number[] = []
   for (let t = DAY_START; t < DAY_END; t += 60) hours.push(t)
 
+  // Every upcoming booking made through the app, so you can jump to its day.
+  const upcoming = loadBookings()
+    .filter((b) => b.status === 'confirmed' && Date.parse(b.end) > Date.now())
+    .sort((a, b) => a.start.localeCompare(b.start))
+  const localDate = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ })
+
   return (
     <div className="mt-6 space-y-6">
       {error && <p className="text-red-600">{String(error)}</p>}
+      <section className="rounded-xl border border-stone-200 bg-white shadow-sm">
+        <h2 className="border-b border-stone-200 px-4 py-3 font-semibold">Upcoming bookings made here <span className="font-normal text-stone-400">({upcoming.length})</span></h2>
+        {upcoming.length === 0 ? <p className="p-4 text-sm text-stone-500">None yet.</p> : (
+          <ul className="divide-y divide-stone-100 text-sm">
+            {upcoming.map((b) => (
+              <li key={`${b.clubId}:${b.id}`}>
+                <button onClick={() => onDate(localDate(b.start))}
+                  className={`flex w-full items-center gap-4 px-4 py-2 text-left hover:bg-stone-50 ${localDate(b.start) === date ? 'bg-emerald-50' : ''}`}>
+                  <span className="w-28 text-stone-500">{dayOf(b.start)}</span>
+                  <span className="w-20">{timeOf(b.start)}</span>
+                  <span className="flex-1 font-medium">{b.memberName}</span>
+                  <span className="text-stone-500">{clubById[b.clubId].name} · {b.courtId}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       {data.map(({ club, courts, blocks }) => (
         <section key={club.id} className="rounded-xl border border-stone-200 bg-white shadow-sm">
           <h2 className="border-b border-stone-200 px-4 py-3 font-semibold">{club.name}</h2>

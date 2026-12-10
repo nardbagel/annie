@@ -33,7 +33,7 @@ export const q = {
 }
 
 /** Upcoming, still-confirmed bookings for this phone number, grouped (multi-court bookings stay together). */
-function upcomingFor(phone: string): BookingRecord[][] {
+export function upcomingFor(phone: string): BookingRecord[][] {
   const p = digits(phone)
   const now = Date.now()
   const groups = new Map<string, BookingRecord[]>()
@@ -101,8 +101,13 @@ function useInvalidateBookings() {
 export function useBook() {
   const invalidate = useInvalidateBookings()
   return useMutation({
-    mutationFn: (v: { options: ClubOption[]; courts: number; person: Person; ask: AskIdentity }) =>
-      bookAnywhere(v.options, v.courts, v.person, v.ask),
+    // `replace`: the player's overlapping bookings to cancel. We book the new time first and
+    // cancel the old only once that succeeds, so a failed swap never leaves them with nothing.
+    mutationFn: async (v: { options: ClubOption[]; courts: number; person: Person; ask: AskIdentity; replace?: BookingRecord[][] }) => {
+      const r = await bookAnywhere(v.options, v.courts, v.person, v.ask)
+      for (const g of v.replace ?? []) await cancelGroup(g[0].clubId, g.map((b) => b.id))
+      return r
+    },
     // Even a failed booking tells us the calendar was stale; refresh either way.
     onSettled: invalidate,
   })

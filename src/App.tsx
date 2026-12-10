@@ -68,7 +68,14 @@ export default function App() {
       <header className="mt-6 flex flex-wrap items-end justify-end gap-4">
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin ? (
-            <input type="date" value={weekStart} onChange={(e) => setWeekStart(e.target.value)} className={`${control} px-3`} />
+            <>
+              <div className={control}>
+                <button onClick={() => setWeekStart(addDays(weekStart, -1))} className="h-full px-3">‹</button>
+                <button onClick={() => setWeekStart(today())} className="h-full px-2">Today</button>
+                <button onClick={() => setWeekStart(addDays(weekStart, 1))} className="h-full px-3">›</button>
+              </div>
+              <input type="date" value={weekStart} onChange={(e) => setWeekStart(e.target.value)} className={`${control} px-3`} />
+            </>
           ) : (
             <>
               <div className={control}>
@@ -99,7 +106,7 @@ export default function App() {
         </div>
       </header>
 
-      {isAdmin ? <Admin date={weekStart} /> : (
+      {isAdmin ? <Admin date={weekStart} onDate={setWeekStart} /> : (
         <>
           <div className="mt-4 flex gap-4 text-xs text-stone-600">
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-emerald-400" /> click to book</span>
