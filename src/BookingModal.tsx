@@ -61,8 +61,15 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
           </>
         ) : (
           <div>
-            <h2 className="text-xl font-semibold">{timeOf(slot.start)}, {dayOf(slot.start)}</h2>
-            <p className="text-sm text-stone-500">{courts > 1 ? `${courts} courts` : '1 court'} · we'll pick the club</p>
+            <p className="text-sm text-stone-500">{dayOf(slot.start)}</p>
+            <h2 className="text-xl font-semibold">
+              {timeOf(slot.start)} – {timeOf(new Date(Date.parse(slot.start) + slot.minutes * 60000).toISOString())}
+            </h2>
+            <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+              <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-medium text-emerald-900">{slot.minutes} min</span>
+              <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">{courts > 1 ? `${courts} courts` : '1 court'}</span>
+              <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">we'll pick the club</span>
+            </div>
 
             {slots.length > 1 && (
               <div className="mt-4 flex gap-2">
