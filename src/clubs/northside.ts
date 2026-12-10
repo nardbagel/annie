@@ -1,7 +1,7 @@
 import { SlotTakenError, type Booking, type CourtBlock, type ClubAdapter, type Member, type ReservationType, type Slot } from './types'
 import { HttpError, digits, request, zonedToUtc } from './util'
 
-const TZ = 'America/Denver' // per the spec; Northside doesn't publish it
+const TZ = 'America/Denver'
 
 const BASE = '/api/northside'
 const api = <T>(path: string, init?: RequestInit) => request<T>(BASE, path, init)
@@ -57,7 +57,6 @@ export const northside: ClubAdapter = {
     try {
       return toMember(await api<RawMember>('/members', { method: 'POST', body: JSON.stringify(m) }))
     } catch (e) {
-      // Northside dedupes on name+phone and tells us who the existing member is.
       const existing = e instanceof HttpError && e.status === 409 && (e.body as { error?: { memberId?: string } })?.error?.memberId
       if (existing) return (await this.getMember(existing))!
       throw e
@@ -77,8 +76,6 @@ export const northside: ClubAdapter = {
     await api(`/bookings/${encodeURIComponent(bookingId)}`, { method: 'DELETE' })
   },
 
-  // Northside only shows our own bookings. Everything else is inferred as
-  // "unavailable": time inside club hours that no open slot covers.
   async getSchedule(date) {
     const [courts, types, { bookings }] = await Promise.all([
       this.listCourts(), this.listReservationTypes(),

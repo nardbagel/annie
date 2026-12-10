@@ -1,6 +1,5 @@
 import type { ButtonHTMLAttributes, SelectHTMLAttributes } from 'react'
 
-// One look for every toolbar control: same height, border, radius, text and chevron.
 export const control = 'inline-flex h-10 items-center rounded-lg border border-stone-300 bg-white text-sm text-stone-900 disabled:text-stone-400'
 
 export function Chevron() {

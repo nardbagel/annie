@@ -6,12 +6,10 @@ const STEP = 15
 const DAY_START = 7 * 60
 const DAY_END = 22 * 60
 
-/** One open time in the merged list: a day, a start, a length, and every club that can host it. */
 export interface MergedSlot { date: string; start: string; minutes: number; options: ClubOption[] }
 
 export interface DayData { date: string; slots: Slot[] }
 
-/** Merge every club's open slots into one list keyed by (start, length). */
 export function mergeSlots(days: DayData[], types: Map<string, ReservationType>, courts: number): MergedSlot[] {
   const out: MergedSlot[] = []
   for (const { date, slots } of days) {
@@ -41,7 +39,7 @@ export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots:
   const rows: number[] = []
   for (let t = DAY_START; t < DAY_END; t += STEP) rows.push(t)
 
-  const starts = new Map<string, MergedSlot[]>() // `${date}|${minute}` → lengths available
+  const starts = new Map<string, MergedSlot[]>()
   const covered = new Set<string>()
   for (const s of slots) {
     const t = minutesOfDay(s.start)
@@ -72,7 +70,6 @@ export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots:
             <div key={t} className="contents">
               <div className={`pr-2 text-right text-[10px] leading-4 text-stone-400 ${onHour ? 'border-t border-stone-200' : ''}`}>{onHour ? clock(t) : ''}</div>
               {dates.map((d) => {
-                // Drop anything that has started since the page loaded.
                 const here = starts.get(`${d}|${t}`)?.filter((s) => Date.parse(s.start) > now)
                 const past = d < todayStr || (d === todayStr && t + STEP <= nowMin)
                 const nowLine = d === todayStr && nowMin >= t && nowMin < t + STEP

@@ -1,29 +1,28 @@
 import { useQueries } from '@tanstack/react-query'
-import { clubById, clubs, type Court, type CourtBlock } from './clubs'
-import { loadBookings } from './booking'
-import { q, useCancel } from './queries'
-import { TZ, clock, dayOf, minutesOfDay, timeOf } from './time'
+import type { Court, CourtBlock } from './clubs'
+import { clubName, directory, q, useCancel, useOurBookings } from './queries'
+import { TZ, clock, dayOf, minutesOfDay, timeOf, useNow } from './time'
 
 const DAY_START = 7 * 60
 const DAY_END = 22 * 60
 const PX_PER_MIN = 1.2
 
 export function Admin({ date, onDate }: { date: string; onDate: (d: string) => void }) {
-  const courtQs = useQueries({ queries: clubs.map((c) => q.courts(c.id)) })
-  const schedQs = useQueries({ queries: clubs.map((c) => q.schedule(c.id, date)) })
+  const courtQs = useQueries({ queries: directory.map((c) => q.courts(c.id)) })
+  const schedQs = useQueries({ queries: directory.map((c) => q.schedule(c.id, date)) })
   const cancel = useCancel()
   const error = [...courtQs, ...schedQs].find((r) => r.error)?.error
-  const data = clubs.map((club, i) => ({ club, courts: (courtQs[i].data ?? []) as Court[], blocks: (schedQs[i].data ?? []) as CourtBlock[] }))
+  const data = directory.map((club, i) => ({ club, courts: (courtQs[i].data ?? []) as Court[], blocks: (schedQs[i].data ?? []) as CourtBlock[] }))
 
-  // Fill in who holds bookings the club won't name (Riverside) from our own log.
-  const ours = new Map(loadBookings().map((b) => [`${b.clubId}:${b.id}`, b]))
+  const ourBookings = useOurBookings().data ?? []
+  const now = useNow()
+  const ours = new Map(ourBookings.map((b) => [`${b.clubId}:${b.id}`, b]))
 
   const hours: number[] = []
   for (let t = DAY_START; t < DAY_END; t += 60) hours.push(t)
 
-  // Every upcoming booking made through the app, so you can jump to its day.
-  const upcoming = loadBookings()
-    .filter((b) => b.status === 'confirmed' && Date.parse(b.end) > Date.now())
+  const upcoming = ourBookings
+    .filter((b) => b.status === 'confirmed' && Date.parse(b.end) > now)
     .sort((a, b) => a.start.localeCompare(b.start))
   const localDate = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ })
 
@@ -41,7 +40,7 @@ export function Admin({ date, onDate }: { date: string; onDate: (d: string) => v
                   <span className="w-28 text-stone-500">{dayOf(b.start)}</span>
                   <span className="w-20">{timeOf(b.start)}</span>
                   <span className="flex-1 font-medium">{b.memberName}</span>
-                  <span className="text-stone-500">{clubById[b.clubId].name} · {b.courtId}</span>
+                  <span className="text-stone-500">{clubName(b.clubId)} · {b.courtId}</span>
                 </button>
               </li>
             ))}

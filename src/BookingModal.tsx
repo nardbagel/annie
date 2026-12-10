@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
-import { clubById, type ClubId } from './clubs'
+import type { ClubId } from './clubs'
 import { ProfileForm } from './ProfileMenu'
-import { NotEnoughCourtsError, SlotInPastError, rankOptions, type BookAnywhereResult, type IdentityAnswer, type IdentityQuestion, type Person, type BookingRecord } from './booking'
+import type { BookAnywhereResult, BookingRecord, IdentityAnswer, IdentityQuestion, Person } from './booking'
 import type { MergedSlot } from './WeekCalendar'
-import { upcomingFor, useBook } from './queries'
+import { NotEnoughCourtsError, SlotInPastError, clubName, rankOptions, upcomingFor, useBook } from './queries'
 import { dayOf, timeOf } from './time'
 
 const HOW = {
@@ -27,7 +27,6 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
   const slot = slots[choice]
   const [question, setQuestion] = useState<IdentityQuestion>()
   const answerRef = useRef<(a: IdentityAnswer) => void>(undefined)
-  // Booking pauses here until the player answers; the modal is the UI for that promise.
   const ask = (q: IdentityQuestion) => new Promise<IdentityAnswer>((resolve) => {
     setQuestion(q)
     answerRef.current = (a) => { setQuestion(undefined); resolve(a) }
@@ -39,7 +38,6 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
   const overlapping = (phone: string) =>
     upcomingFor(phone).filter((g) => Date.parse(g[0].start) < slotEnd && slotStart < Date.parse(g[0].end))
 
-  // One person can't be in two places: an overlapping booking must be swapped, not doubled.
   const book = (person: Person, replace?: BookingRecord[][]) => {
     const groups = overlapping(person.phone)
     if (groups.length && !replace) return setConflict({ person, groups })
@@ -61,7 +59,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
               {conflict.groups.map((g) => (
                 <li key={g[0].groupId} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm">
                   <b>{dayOf(g[0].start)}, {timeOf(g[0].start)} – {timeOf(g[0].end)}</b>
-                  <div className="text-stone-600">{clubById[g[0].clubId].name} · {g.length > 1 ? `${g.length} courts` : `court ${g[0].courtId}`}</div>
+                  <div className="text-stone-600">{clubName(g[0].clubId)} · {g.length > 1 ? `${g.length} courts` : `court ${g[0].courtId}`}</div>
                 </li>
               ))}
             </ul>
@@ -77,7 +75,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
           <>
             <h2 className="text-xl font-semibold">You're booked</h2>
             <p className="mt-2 text-stone-700">
-              <b>{clubById[done.clubId].name}</b>, {dayOf(slot.start)} at {timeOf(slot.start)} for {slot.minutes} min.
+              <b>{clubName(done.clubId)}</b>, {dayOf(slot.start)} at {timeOf(slot.start)} for {slot.minutes} min.
             </p>
             <p className="mt-1 text-sm text-stone-500">
               {done.bookings.length > 1 ? `Courts ${done.bookings.map((b) => b.courtId).join(', ')}` : `Court ${done.bookings[0].courtId}`}
@@ -101,7 +99,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
               <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-medium text-emerald-900">{slot.minutes} min</span>
               <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">{courts > 1 ? `${courts} courts` : '1 court'}</span>
               <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">
-                {slot.options.length === 1 ? clubById[slot.options[0].clubId].name : "we'll pick the club"}
+                {slot.options.length === 1 ? clubName(slot.options[0].clubId) : "we'll pick the club"}
               </span>
             </div>
 
@@ -165,7 +163,6 @@ function WhoAreYou({ q, answer }: { q: IdentityQuestion; answer: (a: IdentityAns
     )
   }
 
-  // A near-identical name on the same phone is almost certainly a typo: ask that first, plainly.
   if (q.close.length === 1 && !notThem) {
     const m = q.close[0]
     return (

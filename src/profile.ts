@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState, type SetStateAction } from 'react'
 import type { ClubId } from './clubs'
 import type { Person } from './booking'
 
-// The player's details, remembered in this browser so booking is one click.
 const KEY = 'court-scheduler.profile'
 type Profile = Required<Person>
 
@@ -10,13 +9,18 @@ const read = (): Profile | null => {
   try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null }
 }
 
+const write = (p: Profile | null) => {
+  if (p) localStorage.setItem(KEY, JSON.stringify(p))
+  else localStorage.removeItem(KEY)
+}
+
 export function useProfile() {
-  const [profile, setProfile] = useState<Profile | null>(read)
-  useEffect(() => {
-    if (profile) localStorage.setItem(KEY, JSON.stringify(profile))
-    else localStorage.removeItem(KEY)
-  }, [profile])
-  /** Remember the member id a club gave us so next time we skip the lookup. */
+  const [profile, setProfileState] = useState<Profile | null>(read)
+  const setProfile = (next: SetStateAction<Profile | null>) => setProfileState((prev) => {
+    const value = typeof next === 'function' ? next(prev) : next
+    write(value)
+    return value
+  })
   const learnMemberId = (clubId: ClubId, id: string) =>
     setProfile((p) => (p ? { ...p, memberIds: { ...p.memberIds, [clubId]: id } } : p))
   return { profile, setProfile, learnMemberId }

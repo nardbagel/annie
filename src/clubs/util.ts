@@ -21,7 +21,6 @@ export async function request<T>(base: string, path: string, init?: RequestInit)
   return body as T
 }
 
-/** UTC offset in minutes for `timeZone` at the given instant (e.g. -420 for MST). */
 function offsetMinutes(timeZone: string, at: Date): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -34,13 +33,11 @@ function offsetMinutes(timeZone: string, at: Date): number {
   return Math.round((asUtc - at.getTime()) / 60000)
 }
 
-/** Wall-clock time at a club ("2026-12-15", "07:00") to a UTC Date. */
 export function zonedToUtc(date: string, time: string, timeZone: string): Date {
   const naive = new Date(`${date}T${time}:00Z`)
   return new Date(naive.getTime() - offsetMinutes(timeZone, naive) * 60000)
 }
 
-/** UTC Date to "2026-12-15T09:00:00-07:00" in the club's zone. */
 export function toZonedIso(d: Date, timeZone: string): string {
   const off = offsetMinutes(timeZone, d)
   const local = new Date(d.getTime() + off * 60000).toISOString().slice(0, 19)

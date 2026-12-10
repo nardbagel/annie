@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Select, control } from './controls'
-import { clubs, type ClubId, type Sport } from './clubs'
+import type { ClubId, Sport } from './clubs'
 import { ClubFilter } from './ClubFilter'
 import { MyBookings } from './MyBookings'
-import { useMyBookings, useWeek } from './queries'
+import { directory, useMyBookings, useWeek } from './queries'
 import { ProfileMenu } from './ProfileMenu'
 import { useProfile } from './profile'
 import { Admin } from './Admin'
@@ -25,7 +25,7 @@ export default function App() {
   const [courts, setCourts] = useState(1)
   const [length, setLength] = useState<number>()
   const [picked, setPicked] = useState<MergedSlot[]>()
-  const [selectedClubs, setSelectedClubs] = useState<ClubId[]>(clubs.map((c) => c.id))
+  const [selectedClubs, setSelectedClubs] = useState<ClubId[]>(directory.map((c) => c.id))
   const [showMine, setShowMine] = useState(false)
   const { profile, setProfile, learnMemberId } = useProfile()
 
@@ -35,13 +35,11 @@ export default function App() {
   const { data: mine } = useMyBookings(profile?.phone)
 
   const maxCourts = week?.maxCourts ?? 1
-  const effCourts = Math.min(courts, maxCourts) // filtering clubs can lower the ceiling
-  // Lengths come from the clubs' reservation types (e.g. pickleball 45 at both, 90 at one).
+  const effCourts = Math.min(courts, maxCourts)
   const lengths = useMemo(
     () => [...new Set([...(week?.types.values() ?? [])].map((t) => t.durationMinutes))].sort((a, b) => a - b).map((min) => ({ min })),
     [week],
   )
-  // Always exactly one length, so a click books something definite. Default to the shortest.
   const effLength = lengths.some((l) => l.min === length) ? length! : lengths[0]?.min
   const merged = useMemo(() => {
     const all = week ? mergeSlots(week.days, week.types, effCourts) : []
