@@ -37,7 +37,7 @@ export const q = {
   }),
 }
 
-function upcomingFor(phone: string): BookingRecord[][] {
+export function upcomingFor(phone: string): BookingRecord[][] {
   const p = digits(phone)
   const now = Date.now()
   const groups = new Map<string, BookingRecord[]>()
@@ -102,8 +102,11 @@ function useInvalidateBookings() {
 export function useBook() {
   const invalidate = useInvalidateBookings()
   return useMutation({
-    mutationFn: (v: { options: ClubOption[]; courts: number; person: Person; ask: AskIdentity }) =>
-      bookAnywhere(v.options, v.courts, v.person, v.ask),
+    mutationFn: async (v: { options: ClubOption[]; courts: number; person: Person; ask: AskIdentity; replace?: BookingRecord[][] }) => {
+      const r = await bookAnywhere(v.options, v.courts, v.person, v.ask)
+      for (const g of v.replace ?? []) await cancelGroup(g[0].clubId, g.map((b) => b.id))
+      return r
+    },
     onSettled: invalidate,
   })
 }

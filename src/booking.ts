@@ -41,6 +41,7 @@ export interface IdentityQuestion {
   club: ClubAdapter
   tried: Person
   candidates: Member[]
+  close: Member[]
 }
 export type IdentityAnswer = { use: Member } | { create: true } | { retry: Person }
 export type AskIdentity = (q: IdentityQuestion) => Promise<IdentityAnswer>
@@ -65,7 +66,9 @@ export async function resolveMember(club: ClubAdapter, person: Person, ask: AskI
     const exact = byPhone.find((m) => same(m.firstName, firstName) && same(m.lastName, lastName))
     if (exact) return { member: exact, how: 'name-and-phone' }
 
-    const answer = await ask({ club, tried, candidates: byPhone })
+    const typed = norm(`${firstName}${lastName}`)
+    const close = byPhone.filter((m) => editDistance(norm(`${m.firstName}${m.lastName}`), typed) <= 2)
+    const answer = await ask({ club, tried, candidates: byPhone, close })
     if ('use' in answer) return { member: answer.use, how: 'confirmed' }
     if ('create' in answer) {
       const n = splitName(tried.name)
@@ -73,6 +76,18 @@ export async function resolveMember(club: ClubAdapter, person: Person, ask: AskI
     }
     tried = answer.retry
   }
+}
+
+export function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+    prev = cur
+  }
+  return prev[b.length]
 }
 
 export interface BookResult { bookings: BookingRecord[]; member: Member; how: MatchHow; retried: number }

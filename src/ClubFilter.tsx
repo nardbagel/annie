@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ClubId } from './clubs'
 import { directory } from './queries'
+import { DropdownButton } from './controls'
 
 export function ClubFilter({ selected, onChange }: { selected: ClubId[]; onChange: (c: ClubId[]) => void }) {
   const [open, setOpen] = useState(false)
@@ -11,7 +12,7 @@ export function ClubFilter({ selected, onChange }: { selected: ClubId[]; onChang
   }
   return (
     <div className="relative">
-      <button onClick={() => setOpen(!open)} className="rounded-lg border border-stone-300 px-3 py-2">{label} ▾</button>
+      <DropdownButton onClick={() => setOpen(!open)}>{label}</DropdownButton>
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />

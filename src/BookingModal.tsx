@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import type { ClubId } from './clubs'
 import { ProfileForm } from './ProfileMenu'
-import type { BookAnywhereResult, IdentityAnswer, IdentityQuestion, Person } from './booking'
+import type { BookAnywhereResult, BookingRecord, IdentityAnswer, IdentityQuestion, Person } from './booking'
 import type { MergedSlot } from './WeekCalendar'
-import { NotEnoughCourtsError, SlotInPastError, clubName, rankOptions, useBook } from './queries'
+import { NotEnoughCourtsError, SlotInPastError, clubName, rankOptions, upcomingFor, useBook } from './queries'
 import { dayOf, timeOf } from './time'
 
 const HOW = {
@@ -32,16 +32,46 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
     answerRef.current = (a) => { setQuestion(undefined); resolve(a) }
   })
 
-  const book = (person: Person) =>
+  const [conflict, setConflict] = useState<{ person: Person; groups: BookingRecord[][] }>()
+  const slotStart = Date.parse(slot.start)
+  const slotEnd = slotStart + slot.minutes * 60000
+  const overlapping = (phone: string) =>
+    upcomingFor(phone).filter((g) => Date.parse(g[0].start) < slotEnd && slotStart < Date.parse(g[0].end))
+
+  const book = (person: Person, replace?: BookingRecord[][]) => {
+    const groups = overlapping(person.phone)
+    if (groups.length && !replace) return setConflict({ person, groups })
+    setConflict(undefined)
     bookMut.mutate(
-      { options: rankOptions(slot.options, flexibility), courts, person, ask },
+      { options: rankOptions(slot.options, flexibility), courts, person, ask, replace },
       { onSuccess: (r) => onBooked(r.clubId, r.member.id) },
     )
+  }
 
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-stone-900/40 p-4" onClick={onClose}>
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        {question ? <WhoAreYou q={question} answer={(a) => answerRef.current!(a)} /> : done ? (
+        {conflict && !busy && !done ? (
+          <div>
+            <h2 className="text-xl font-semibold">You already have a court then</h2>
+            <p className="mt-1 text-sm text-stone-500">This overlaps with:</p>
+            <ul className="mt-3 space-y-2">
+              {conflict.groups.map((g) => (
+                <li key={g[0].groupId} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm">
+                  <b>{dayOf(g[0].start)}, {timeOf(g[0].start)} – {timeOf(g[0].end)}</b>
+                  <div className="text-stone-600">{clubName(g[0].clubId)} · {g.length > 1 ? `${g.length} courts` : `court ${g[0].courtId}`}</div>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-sm text-stone-600">
+              Swap it for {timeOf(slot.start)} – {timeOf(new Date(slotEnd).toISOString())}? We'll book the new time first and only cancel the old one if that works.
+            </p>
+            <div className="mt-6 flex flex-col gap-2">
+              <button onClick={() => book(conflict.person, conflict.groups)} className="rounded-lg bg-emerald-600 py-2.5 font-medium text-white">Cancel old booking and book this one</button>
+              <button onClick={onClose} className="rounded-lg border border-stone-300 py-2.5">Keep my old booking</button>
+            </div>
+          </div>
+        ) : question ? <WhoAreYou q={question} answer={(a) => answerRef.current!(a)} /> : done ? (
           <>
             <h2 className="text-xl font-semibold">You're booked</h2>
             <p className="mt-2 text-stone-700">
@@ -52,6 +82,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
             </p>
             <p className="mt-4 rounded-lg bg-stone-100 p-3 text-sm text-stone-600">
               {HOW[done.how]}: {done.member.firstName} {done.member.lastName}, member #{done.member.id}.
+              {bookMut.variables?.replace?.length ? ' Your overlapping booking was cancelled.' : ''}
               {done.skipped === 'full' && ' The other club filled up while we were booking, so we got you in here.'}
               {done.skipped === 'not-a-member' && ' Both clubs had this time; you\'re already a member here, so we booked you here.'}
               {!done.skipped && done.retried > 0 && ' A court was taken while we booked, so we used another.'}
@@ -60,8 +91,17 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
           </>
         ) : (
           <div>
-            <h2 className="text-xl font-semibold">{timeOf(slot.start)}, {dayOf(slot.start)}</h2>
-            <p className="text-sm text-stone-500">{courts > 1 ? `${courts} courts` : '1 court'} · we'll pick the club</p>
+            <p className="text-sm text-stone-500">{dayOf(slot.start)}</p>
+            <h2 className="text-xl font-semibold">
+              {timeOf(slot.start)} – {timeOf(new Date(Date.parse(slot.start) + slot.minutes * 60000).toISOString())}
+            </h2>
+            <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+              <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-medium text-emerald-900">{slot.minutes} min</span>
+              <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">{courts > 1 ? `${courts} courts` : '1 court'}</span>
+              <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">
+                {slot.options.length === 1 ? clubName(slot.options[0].clubId) : "we'll pick the club"}
+              </span>
+            </div>
 
             {slots.length > 1 && (
               <div className="mt-4 flex gap-2">
@@ -99,6 +139,7 @@ const masked = (m: { firstName: string; lastName: string }) => `${m.firstName} $
 
 function WhoAreYou({ q, answer }: { q: IdentityQuestion; answer: (a: IdentityAnswer) => void }) {
   const [retrying, setRetrying] = useState(false)
+  const [notThem, setNotThem] = useState(false)
   const [name, setName] = useState(q.tried.name)
   const [phone, setPhone] = useState(q.tried.phone)
   const club = q.club.name
@@ -119,6 +160,22 @@ function WhoAreYou({ q, answer }: { q: IdentityQuestion; answer: (a: IdentityAns
           <button className="flex-1 rounded-lg bg-stone-900 py-2.5 font-medium text-white">Look again</button>
         </div>
       </form>
+    )
+  }
+
+  if (q.close.length === 1 && !notThem) {
+    const m = q.close[0]
+    return (
+      <div>
+        <h2 className="text-xl font-semibold">Did you mean {m.firstName} {m.lastName}?</h2>
+        <p className="mt-1 text-sm text-stone-500">
+          {q.club.name} has <b>{m.firstName} {m.lastName}</b> with that phone number. You typed <b>{q.tried.name}</b>.
+        </p>
+        <div className="mt-6 flex flex-col gap-2">
+          <button onClick={() => answer({ use: m })} className="rounded-lg bg-emerald-600 py-2.5 font-medium text-white">Yes, that's me</button>
+          <button onClick={() => setNotThem(true)} className="rounded-lg border border-stone-300 py-2.5">No, that's someone else</button>
+        </div>
+      </div>
     )
   }
 
