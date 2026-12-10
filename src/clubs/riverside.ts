@@ -3,14 +3,13 @@ import { HttpError, digits, request, toZonedIso, zonedToUtc } from './util'
 
 const BASE = '/api/riverside/v1'
 const api = <T>(path: string, init?: RequestInit) => request<T>(BASE, path, init)
-const GRID_MINUTES = 15 // starts must fall on a 15 minute boundary
+const GRID_MINUTES = 15
 
 interface RawFacility { timezone: string; courts: { courtNumber: number; lines: string[] }[]; hours: Record<string, { open: string; close: string }> }
 interface RawActivity { code: string; label: string; length: number }
 interface RawReservation { reservationId: number; courtNumber: number; activity: string; start: string; length: number; status: 'booked' | 'cancelled'; memberNumber?: number }
 interface RawMember { memberNumber: number; firstName: string; lastName: string; phone: string; email: string | null; dateOfBirth: string | null; updatedAt: string }
 
-// Riverside activities carry no sport field; infer it from the code/label.
 function sportOf(a: RawActivity): Sport | null {
   const s = `${a.code} ${a.label}`.toLowerCase()
   if (s.includes('pickle') || /^pb/.test(a.code.toLowerCase())) return 'pickleball'
@@ -30,7 +29,6 @@ const getFacility = () => (facility ??= api<RawFacility>('/facility'))
 let activities: Promise<RawActivity[]> | undefined
 const getActivities = () => (activities ??= api<{ activities: RawActivity[] }>('/activities').then((r) => r.activities))
 
-// No search endpoint: mirror the member list and pull deltas via updatedSince.
 const members = new Map<string, Member>()
 let cursor: string | undefined
 async function syncMembers() {
@@ -75,7 +73,6 @@ export const riverside: ClubAdapter = {
     }))
   },
 
-  // No availability endpoint: derive it from opening hours minus the day's schedule.
   async getAvailability(date, typeId) {
     const [f, acts, { reservations }] = await Promise.all([
       getFacility(), getActivities(), api<{ reservations: RawReservation[] }>(`/schedule?date=${date}`),
@@ -115,7 +112,7 @@ export const riverside: ClubAdapter = {
   },
 
   async getMember(id) {
-    if (!/^\d+$/.test(id)) return null // member numbers are integers
+    if (!/^\d+$/.test(id)) return null
     try {
       return toMember(await api<RawMember>(`/members/${encodeURIComponent(id)}`))
     } catch (e) {
@@ -147,10 +144,6 @@ export const riverside: ClubAdapter = {
       if (e instanceof HttpError && e.status === 409) throw new SlotTakenError('Court already booked')
       throw e
     }
-    // Riverside accepts overlapping reservations on the same court (verified: two identical
-    // POSTs both return 201). So we check the schedule after booking. The rule is that the
-    // earliest reservation (lowest id) keeps the court. Two racing clients reach the same
-    // verdict without talking to each other, and the loser cancels its own reservation.
     const date = toZonedIso(new Date(req.start), f.timezone).slice(0, 10)
     const { reservations } = await api<{ reservations: RawReservation[] }>(`/schedule?date=${date}`)
     const s0 = Date.parse(r.start), e0 = s0 + r.length * 60000
@@ -168,7 +161,6 @@ export const riverside: ClubAdapter = {
     await api(`/reservations/${encodeURIComponent(bookingId)}/cancel`, { method: 'POST' })
   },
 
-  // The schedule shows every reservation, but not who holds it.
   async getSchedule(date) {
     const { reservations } = await api<{ reservations: RawReservation[] }>(`/schedule?date=${date}`)
     return reservations.filter((r) => r.status === 'booked').map((r): CourtBlock => {

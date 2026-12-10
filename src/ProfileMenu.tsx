@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { clubs } from './clubs'
+import { directory } from './queries'
 import type { Person } from './booking'
 
 type Profile = Required<Person>
@@ -19,7 +19,7 @@ export function ProfileForm({ initial, onSave, onCancel, submitLabel = 'Save' }:
         <input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(303) 555-0101" className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal" />
       </label>
       <p className="mt-4 text-sm font-medium">Member ids <span className="font-normal text-stone-400">(optional; we'll fill these in as you book)</span></p>
-      {clubs.map((c) => (
+      {directory.map((c) => (
         <label key={c.id} className="mt-2 flex items-center gap-3 text-sm">
           <span className="w-44 shrink-0 text-stone-600">{c.name}</span>
           <input value={ids[c.id] ?? ''} onChange={(e) => setIds({ ...ids, [c.id]: e.target.value || undefined })} className="w-full rounded-lg border border-stone-300 px-3 py-1.5" />

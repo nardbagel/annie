@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
-import { clubById, type ClubId } from './clubs'
+import type { ClubId } from './clubs'
 import { ProfileForm } from './ProfileMenu'
-import { NotEnoughCourtsError, SlotInPastError, rankOptions, type BookAnywhereResult, type IdentityAnswer, type IdentityQuestion, type Person } from './booking'
+import type { BookAnywhereResult, IdentityAnswer, IdentityQuestion, Person } from './booking'
 import type { MergedSlot } from './WeekCalendar'
-import { useBook } from './queries'
+import { NotEnoughCourtsError, SlotInPastError, clubName, rankOptions, useBook } from './queries'
 import { dayOf, timeOf } from './time'
 
 const HOW = {
@@ -27,7 +27,6 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
   const slot = slots[choice]
   const [question, setQuestion] = useState<IdentityQuestion>()
   const answerRef = useRef<(a: IdentityAnswer) => void>(undefined)
-  // Booking pauses here until the player answers; the modal is the UI for that promise.
   const ask = (q: IdentityQuestion) => new Promise<IdentityAnswer>((resolve) => {
     setQuestion(q)
     answerRef.current = (a) => { setQuestion(undefined); resolve(a) }
@@ -46,7 +45,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
           <>
             <h2 className="text-xl font-semibold">You're booked</h2>
             <p className="mt-2 text-stone-700">
-              <b>{clubById[done.clubId].name}</b>, {dayOf(slot.start)} at {timeOf(slot.start)} for {slot.minutes} min.
+              <b>{clubName(done.clubId)}</b>, {dayOf(slot.start)} at {timeOf(slot.start)} for {slot.minutes} min.
             </p>
             <p className="mt-1 text-sm text-stone-500">
               {done.bookings.length > 1 ? `Courts ${done.bookings.map((b) => b.courtId).join(', ')}` : `Court ${done.bookings[0].courtId}`}

@@ -1,6 +1,5 @@
-import { clubById } from './clubs'
 import type { BookingRecord } from './booking'
-import { useCancel, useMyBookings } from './queries'
+import { clubName, useCancel, useMyBookings } from './queries'
 import { dayOf, timeOf } from './time'
 
 export function MyBookings({ phone, onClose }: { phone: string; onClose: () => void }) {
@@ -25,7 +24,7 @@ export function MyBookings({ phone, onClose }: { phone: string; onClose: () => v
               <li key={b.groupId} className="rounded-xl border border-stone-200 p-4">
                 <div className="text-sm text-stone-500">{dayOf(b.start)}</div>
                 <div className="text-lg font-semibold">{timeOf(b.start)} <span className="text-sm font-normal text-stone-500">· {mins} min</span></div>
-                <div className="mt-1 text-sm">{clubById[b.clubId].name}</div>
+                <div className="mt-1 text-sm">{clubName(b.clubId)}</div>
                 <div className="text-xs text-stone-500">{g.length > 1 ? `${g.length} courts: ${g.map((x) => x.courtId).join(', ')}` : `Court ${b.courtId}`}</div>
                 <button disabled={cancelling(g)} onClick={() => cancel.mutate({ clubId: b.clubId, bookingIds: g.map((x) => x.id) })}
                   className="mt-3 text-sm text-red-600 hover:underline disabled:opacity-50">

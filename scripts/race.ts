@@ -1,5 +1,3 @@
-// Two members book the same court at the same instant, through the real adapters.
-// Usage: npx tsx scripts/race.ts  (with `npm run dev` running)
 const realFetch = globalThis.fetch
 globalThis.fetch = (url, init) => realFetch(`http://localhost:5173${url}`, init)
 

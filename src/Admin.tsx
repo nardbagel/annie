@@ -1,7 +1,6 @@
 import { useQueries } from '@tanstack/react-query'
-import { clubs, type Court, type CourtBlock } from './clubs'
-import { loadBookings } from './booking'
-import { q, useCancel } from './queries'
+import type { Court, CourtBlock } from './clubs'
+import { directory, q, useCancel, useOurBookings } from './queries'
 import { clock, minutesOfDay, timeOf } from './time'
 
 const DAY_START = 7 * 60
@@ -9,14 +8,13 @@ const DAY_END = 22 * 60
 const PX_PER_MIN = 1.2
 
 export function Admin({ date }: { date: string }) {
-  const courtQs = useQueries({ queries: clubs.map((c) => q.courts(c.id)) })
-  const schedQs = useQueries({ queries: clubs.map((c) => q.schedule(c.id, date)) })
+  const courtQs = useQueries({ queries: directory.map((c) => q.courts(c.id)) })
+  const schedQs = useQueries({ queries: directory.map((c) => q.schedule(c.id, date)) })
   const cancel = useCancel()
   const error = [...courtQs, ...schedQs].find((r) => r.error)?.error
-  const data = clubs.map((club, i) => ({ club, courts: (courtQs[i].data ?? []) as Court[], blocks: (schedQs[i].data ?? []) as CourtBlock[] }))
+  const data = directory.map((club, i) => ({ club, courts: (courtQs[i].data ?? []) as Court[], blocks: (schedQs[i].data ?? []) as CourtBlock[] }))
 
-  // Fill in who holds bookings the club won't name (Riverside) from our own log.
-  const ours = new Map(loadBookings().map((b) => [`${b.clubId}:${b.id}`, b]))
+  const ours = new Map((useOurBookings().data ?? []).map((b) => [`${b.clubId}:${b.id}`, b]))
 
   const hours: number[] = []
   for (let t = DAY_START; t < DAY_END; t += 60) hours.push(t)

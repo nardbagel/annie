@@ -1,8 +1,37 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc"],
+  "jsPlugins": ["./lint/plugin.js"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "annie/no-comments": "error",
+    "no-restricted-imports": ["error", {
+      "paths": [
+        { "name": "react", "importNames": ["useEffect", "useLayoutEffect", "useInsertionEffect"], "message": "No effects. Derive during render, handle it in the event, use useSyncExternalStore, or put the fetch in a React Query hook in src/queries.ts." }
+      ]
+    }]
+  },
+  "overrides": [
+    {
+      "files": ["src/**/*.tsx"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "paths": [
+            { "name": "react", "importNames": ["useEffect", "useLayoutEffect", "useInsertionEffect"], "message": "No effects. Derive during render, handle it in the event, use useSyncExternalStore, or put the fetch in a React Query hook in src/queries.ts." },
+            { "name": "./clubs", "allowTypeImports": true, "message": "UI never calls a club adapter. Import from ./queries, the interface layer." },
+            { "name": "./booking", "allowTypeImports": true, "message": "UI never calls the booking layer directly. Import a hook or helper from ./queries." }
+          ],
+          "patterns": [
+            { "group": ["./clubs/*", "../clubs/*"], "allowTypeImports": true, "message": "UI never calls a club adapter. Import from ./queries, the interface layer." }
+          ]
+        }],
+        "no-restricted-globals": ["error",
+          { "name": "fetch", "message": "UI never fetches. Add a React Query hook in src/queries.ts." },
+          { "name": "XMLHttpRequest", "message": "UI never fetches. Add a React Query hook in src/queries.ts." },
+          { "name": "WebSocket", "message": "UI never fetches. Add a React Query hook in src/queries.ts." }
+        ]
+      }
+    }
+  ]
 }

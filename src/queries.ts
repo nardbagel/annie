@@ -7,13 +7,15 @@ import { TZ } from './time'
 
 const sameDay = (iso: string, date: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ }) === date
 
-// Stale-while-revalidate everywhere: any cached answer renders immediately, and every
-// mount, key change or window focus refetches in the background.
+export { NotEnoughCourtsError, SlotInPastError, rankOptions } from './booking'
+
+export const directory = clubs.map(({ id, name }) => ({ id, name }))
+export const clubName = (id: ClubId) => clubById[id].name
+
 export const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 0, gcTime: 30 * 60_000, refetchOnWindowFocus: true } },
 })
 
-// ── Query definitions: one place for keys, so invalidation can't drift ─────
 export const q = {
   courts: (club: ClubId) => queryOptions({
     queryKey: ['courts', club], queryFn: () => clubById[club].listCourts(),
@@ -27,12 +29,14 @@ export const q = {
   schedule: (club: ClubId, date: string) => queryOptions({
     queryKey: ['schedule', club, date], queryFn: () => clubById[club].getSchedule(date),
   }),
+  ourBookings: () => queryOptions({
+    queryKey: ['our-bookings'], queryFn: loadBookings,
+  }),
   myBookings: (phone: string) => queryOptions({
     queryKey: ['my-bookings', digits(phone)], queryFn: () => upcomingFor(phone),
   }),
 }
 
-/** Upcoming, still-confirmed bookings for this phone number, grouped (multi-court bookings stay together). */
 function upcomingFor(phone: string): BookingRecord[][] {
   const p = digits(phone)
   const now = Date.now()
@@ -44,18 +48,13 @@ function upcomingFor(phone: string): BookingRecord[][] {
   return [...groups.values()].sort((a, b) => a[0].start.localeCompare(b[0].start))
 }
 
-// ── The week view ─────────────────────────────────────────────────────────
 export interface Week {
   days: DayData[]
-  types: Map<string, ReservationType> // `${clubId}:${typeId}`
-  maxCourts: number // most courts for this sport at any one club
-  flexibility: Record<string, number> // how many sports each club's courts serve
+  types: Map<string, ReservationType>
+  maxCourts: number
+  flexibility: Record<string, number>
 }
 
-/**
- * Every availability request is its own query keyed by club/date/type, so flipping
- * sport, clubs or weeks and coming back renders instantly from cache.
- */
 export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
   const ids = clubs.filter((c) => only.includes(c.id)).map((c) => c.id)
   const meta = useQueries({ queries: ids.flatMap((id) => [q.courts(id), q.types(id)]) })
@@ -75,7 +74,6 @@ export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
 
   const slotsByDay = new Map<string, Slot[]>(dates.map((d) => [d, []]))
   for (const a of avail) for (const s of a.data ?? []) {
-    // Group by the club's calendar day, not the UTC date (an 8pm MST slot is tomorrow in UTC).
     const date = dates.find((d) => sameDay(s.start, d))
     if (date) slotsByDay.get(date)!.push(s)
   }
@@ -88,14 +86,17 @@ export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
   return { week, loading, fetching, error }
 }
 
+export function useOurBookings() {
+  return useQuery(q.ourBookings())
+}
+
 export function useMyBookings(phone: string | undefined) {
   return useQuery({ ...q.myBookings(phone ?? ''), enabled: !!phone })
 }
 
-// ── Mutations: booking and cancelling invalidate what they change ─────────
 function useInvalidateBookings() {
   const qc = useQueryClient()
-  return () => Promise.all(['availability', 'schedule', 'my-bookings'].map((key) => qc.invalidateQueries({ queryKey: [key] })))
+  return () => Promise.all(['availability', 'schedule', 'my-bookings', 'our-bookings'].map((key) => qc.invalidateQueries({ queryKey: [key] })))
 }
 
 export function useBook() {
@@ -103,7 +104,6 @@ export function useBook() {
   return useMutation({
     mutationFn: (v: { options: ClubOption[]; courts: number; person: Person; ask: AskIdentity }) =>
       bookAnywhere(v.options, v.courts, v.person, v.ask),
-    // Even a failed booking tells us the calendar was stale; refresh either way.
     onSettled: invalidate,
   })
 }

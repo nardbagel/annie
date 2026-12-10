@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 
 export const TZ = 'America/Denver'
 
@@ -19,12 +19,14 @@ export const timeOf = (iso: string) => clock(minutesOfDay(iso))
 export const dayOf = (iso: string) =>
   new Date(iso).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric' })
 
-/** Current time, re-rendering every 30s so past slots lock and the now-line moves. */
+let now = Date.now()
+const readNow = () => now
+
 export function useNow(intervalMs = 30_000) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), intervalMs)
+  const subscribe = useCallback((onTick: () => void) => {
+    now = Date.now()
+    const id = setInterval(() => { now = Date.now(); onTick() }, intervalMs)
     return () => clearInterval(id)
   }, [intervalMs])
-  return now
+  return useSyncExternalStore(subscribe, readNow)
 }
