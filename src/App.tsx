@@ -8,16 +8,11 @@ import { ProfileMenu } from './ProfileMenu'
 import { useProfile } from './profile'
 import { Admin } from './Admin'
 import { BookingModal } from './BookingModal'
-import { WeekCalendar, mergeSlots, type MergedSlot } from './WeekCalendar'
-import { today } from './time'
+import { WeekCalendar } from './WeekCalendar'
+import { mergeSlots, type MergedSlot } from './slots'
+import { addDays, today } from './time'
 
 const isAdmin = new URLSearchParams(location.search).has('admin')
-
-const addDays = (date: string, n: number) => {
-  const d = new Date(`${date}T12:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + n)
-  return d.toISOString().slice(0, 10)
-}
 
 export default function App() {
   const [weekStart, setWeekStart] = useState(today())

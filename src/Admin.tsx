@@ -1,18 +1,13 @@
-import { useQueries } from '@tanstack/react-query'
-import type { Court, CourtBlock } from './clubs'
-import { clubName, directory, q, useCancel, useOurBookings } from './queries'
-import { TZ, clock, dayOf, minutesOfDay, timeOf, useNow } from './time'
+import { clubName, useCancel, useClubSchedules, useOurBookings } from './queries'
+import { clock, dateOf, dayOf, minutesBetween, minutesOfDay, timeOf, useNow } from './time'
 
 const DAY_START = 7 * 60
 const DAY_END = 22 * 60
 const PX_PER_MIN = 1.2
 
 export function Admin({ date, onDate }: { date: string; onDate: (d: string) => void }) {
-  const courtQs = useQueries({ queries: directory.map((c) => q.courts(c.id)) })
-  const schedQs = useQueries({ queries: directory.map((c) => q.schedule(c.id, date)) })
+  const { data, error } = useClubSchedules(date)
   const cancel = useCancel()
-  const error = [...courtQs, ...schedQs].find((r) => r.error)?.error
-  const data = directory.map((club, i) => ({ club, courts: (courtQs[i].data ?? []) as Court[], blocks: (schedQs[i].data ?? []) as CourtBlock[] }))
 
   const ourBookings = useOurBookings().data ?? []
   const now = useNow()
@@ -24,7 +19,6 @@ export function Admin({ date, onDate }: { date: string; onDate: (d: string) => v
   const upcoming = ourBookings
     .filter((b) => b.status === 'confirmed' && Date.parse(b.end) > now)
     .sort((a, b) => a.start.localeCompare(b.start))
-  const localDate = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ })
 
   return (
     <div className="mt-6 space-y-6">
@@ -35,8 +29,8 @@ export function Admin({ date, onDate }: { date: string; onDate: (d: string) => v
           <ul className="divide-y divide-stone-100 text-sm">
             {upcoming.map((b) => (
               <li key={`${b.clubId}:${b.id}`}>
-                <button onClick={() => onDate(localDate(b.start))}
-                  className={`flex w-full items-center gap-4 px-4 py-2 text-left hover:bg-stone-50 ${localDate(b.start) === date ? 'bg-emerald-50' : ''}`}>
+                <button onClick={() => onDate(dateOf(b.start))}
+                  className={`flex w-full items-center gap-4 px-4 py-2 text-left hover:bg-stone-50 ${dateOf(b.start) === date ? 'bg-emerald-50' : ''}`}>
                   <span className="w-28 text-stone-500">{dayOf(b.start)}</span>
                   <span className="w-20">{timeOf(b.start)}</span>
                   <span className="flex-1 font-medium">{b.memberName}</span>
@@ -65,7 +59,7 @@ export function Admin({ date, onDate }: { date: string; onDate: (d: string) => v
                 {hours.map((h) => <div key={h} className="absolute inset-x-0 border-t border-stone-100" style={{ top: (h - DAY_START) * PX_PER_MIN }} />)}
                 {blocks.filter((b) => b.courtId === c.id).map((b) => {
                   const top = Math.max(0, minutesOfDay(b.start) - DAY_START) * PX_PER_MIN
-                  const height = (Date.parse(b.end) - Date.parse(b.start)) / 60000 * PX_PER_MIN
+                  const height = minutesBetween(b.start, b.end) * PX_PER_MIN
                   const mine = b.bookingId ? ours.get(`${club.id}:${b.bookingId}`) : undefined
                   const who = b.memberName ?? mine?.memberName
                   if (b.kind === 'unavailable') {

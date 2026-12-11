@@ -2,10 +2,9 @@ import { QueryClient, queryOptions, useMutation, useQueries, useQuery, useQueryC
 import { clubById, clubs, type ClubId, type ReservationType, type Slot, type Sport } from './clubs'
 import { bookAnywhere, cancelGroup, loadBookings, type AskIdentity, type BookingRecord, type ClubOption, type Person } from './booking'
 import { digits } from './clubs/util'
-import type { DayData } from './WeekCalendar'
-import { TZ } from './time'
+import type { DayData } from './slots'
+import { dateOf, minutesMs } from './time'
 
-const sameDay = (iso: string, date: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ }) === date
 
 export { NotEnoughCourtsError, SlotInPastError, rankOptions } from './booking'
 
@@ -13,7 +12,7 @@ export const directory = clubs.map(({ id, name }) => ({ id, name }))
 export const clubName = (id: ClubId) => clubById[id].name
 
 export const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 0, gcTime: 30 * 60_000, refetchOnWindowFocus: true } },
+  defaultOptions: { queries: { staleTime: 0, gcTime: minutesMs(30), refetchOnWindowFocus: true } },
 })
 
 export const q = {
@@ -74,7 +73,7 @@ export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
 
   const slotsByDay = new Map<string, Slot[]>(dates.map((d) => [d, []]))
   for (const a of avail) for (const s of a.data ?? []) {
-    const date = dates.find((d) => sameDay(s.start, d))
+    const date = dates.find((d) => dateOf(s.start) === d)
     if (date) slotsByDay.get(date)!.push(s)
   }
   const week: Week | undefined = metaReady ? {
@@ -84,6 +83,14 @@ export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
     flexibility: Object.fromEntries(perClub.map((c) => [c.id, Math.max(0, ...c.courts.map((x) => x.sports.length))])),
   } : undefined
   return { week, loading, fetching, error }
+}
+
+export function useClubSchedules(date: string) {
+  const courtQs = useQueries({ queries: directory.map((c) => q.courts(c.id)) })
+  const schedQs = useQueries({ queries: directory.map((c) => q.schedule(c.id, date)) })
+  const error = [...courtQs, ...schedQs].find((r) => r.error)?.error
+  const data = directory.map((club, i) => ({ club, courts: courtQs[i].data ?? [], blocks: schedQs[i].data ?? [] }))
+  return { data, error }
 }
 
 export function useOurBookings() {

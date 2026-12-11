@@ -1,39 +1,9 @@
-import type { ClubId, ReservationType, Slot } from './clubs'
-import type { ClubOption } from './booking'
-import { TZ, clock, minutesOfDay, useNow } from './time'
+import type { MergedSlot } from './slots'
+import { clock, dateOf, dayLabel, minutesOfDay, useNow } from './time'
 
 const STEP = 15
 const DAY_START = 7 * 60
 const DAY_END = 22 * 60
-
-export interface MergedSlot { date: string; start: string; minutes: number; options: ClubOption[] }
-
-export interface DayData { date: string; slots: Slot[] }
-
-export function mergeSlots(days: DayData[], types: Map<string, ReservationType>, courts: number): MergedSlot[] {
-  const out: MergedSlot[] = []
-  for (const { date, slots } of days) {
-    const groups = new Map<string, Map<ClubId, Slot[]>>()
-    for (const s of slots) {
-      const minutes = types.get(`${s.clubId}:${s.typeId}`)!.durationMinutes
-      const key = `${s.start}|${minutes}`
-      const g = groups.get(key) ?? new Map<ClubId, Slot[]>()
-      g.set(s.clubId, [...(g.get(s.clubId) ?? []), s])
-      groups.set(key, g)
-    }
-    for (const [key, g] of groups) {
-      const [start, minutes] = key.split('|')
-      const options = [...g].filter(([, c]) => c.length >= courts).map(([clubId, candidates]) => ({ clubId, candidates }))
-      if (options.length) out.push({ date, start, minutes: Number(minutes), options })
-    }
-  }
-  return out
-}
-
-const dayLabel = (date: string) => {
-  const d = new Date(`${date}T12:00:00Z`)
-  return { dow: d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }), dom: d.getUTCDate() }
-}
 
 export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots: MergedSlot[]; onPick: (s: MergedSlot[]) => void }) {
   const rows: number[] = []
@@ -48,7 +18,7 @@ export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots:
     for (let x = t; x < t + s.minutes; x += STEP) covered.add(`${s.date}|${x}`)
   }
   const now = useNow()
-  const todayStr = new Date(now).toLocaleDateString('en-CA', { timeZone: TZ })
+  const todayStr = dateOf(now)
   const nowMin = minutesOfDay(new Date(now).toISOString())
 
   return (

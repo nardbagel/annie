@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "race": "tsx scripts/race.ts"
+    "race": "tsx scripts/race.ts",
+    "check": "tsc -b && oxlint --deny-warnings"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
