@@ -48,7 +48,6 @@ export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
   })
 
   const loading = !metaReady || avail.some((a) => a.isPending)
-  const fetching = avail.some((a) => a.isFetching)
   const error = [...courtQs, ...typeQs, ...avail].find((r) => r.error)?.error
 
   const slotsByDay = new Map<string, Slot[]>(dates.map((d) => [d, []]))
@@ -62,7 +61,7 @@ export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
     maxCourts: Math.max(1, ...perClub.map((c) => c.courts.length)),
     flexibility: Object.fromEntries(perClub.map((c) => [c.id, Math.max(0, ...c.courts.map((x) => x.sports.length))])),
   } : undefined
-  return { week, loading, fetching, error }
+  return { week, loading, error }
 }
 
 export function useMe() {

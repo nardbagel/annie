@@ -38,7 +38,7 @@ export default function App() {
 
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart])
 
-  const { week, loading, fetching, error } = useWeek(dates, sport, selectedClubs)
+  const { week, loading, error } = useWeek(dates, sport, selectedClubs)
   const { data: mine } = useMyBookings(!!me)
 
   const maxCourts = week?.maxCourts ?? 1
@@ -117,11 +117,9 @@ export default function App() {
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-emerald-400" /> click to book</span>
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-emerald-100" /> open</span>
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-stone-100" /> unavailable</span>
-            <span className="ml-auto text-stone-400">Both clubs, one calendar. We pick the court.</span>
           </div>
           {error && <p className="mt-4 text-red-600">{String(error)}</p>}
           <div className={`mt-4 transition-opacity ${loading ? 'opacity-50' : ''}`}>
-            {fetching && !loading && <p className="mb-1 text-right text-[11px] text-stone-400">refreshing…</p>}
             <WeekCalendar dates={dates} slots={merged} onPick={setPicked} />
           </div>
         </>
