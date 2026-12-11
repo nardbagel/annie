@@ -3,5 +3,5 @@ import { riverside } from './riverside.ts'
 import type { ClubAdapter } from './adapter.ts'
 import type { ClubId } from '../../shared/types.ts'
 
-export const clubs: ClubAdapter[] = [northside, riverside]
-export const clubById = Object.fromEntries(clubs.map((c) => [c.id, c])) as Record<ClubId, ClubAdapter>
+export const clubById = { northside, riverside } satisfies Record<ClubId, ClubAdapter> as Record<ClubId, ClubAdapter>
+export const clubs: ClubAdapter[] = Object.values(clubById)

@@ -11,7 +11,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "race": "node --env-file-if-exists=.env scripts/race.ts"
+    "race": "node --env-file-if-exists=.env scripts/race.ts",
+    "check": "tsc -b && oxlint --deny-warnings"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",

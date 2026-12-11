@@ -2,16 +2,14 @@ import { QueryClient, queryOptions, useMutation, useQueries, useQuery, useQueryC
 import { directory, type BookRequest, type Person, type User } from '../shared/api'
 import type { ClubId, ReservationType, Slot, Sport } from '../shared/types'
 import { api } from './api'
-import type { DayData } from './WeekCalendar'
-import { TZ } from './time'
+import type { DayData } from './slots'
+import { dateOf, minutesMs } from './time'
 
 export { ApiError } from './api'
 export { clubName, directory, rankOptions } from '../shared/api'
 
-const sameDay = (iso: string, date: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ }) === date
-
 export const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 0, gcTime: 30 * 60_000, refetchOnWindowFocus: true } },
+  defaultOptions: { queries: { staleTime: 0, gcTime: minutesMs(30), refetchOnWindowFocus: true } },
 })
 
 export const q = {
@@ -52,7 +50,7 @@ export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
 
   const slotsByDay = new Map<string, Slot[]>(dates.map((d) => [d, []]))
   for (const a of avail) for (const s of a.data ?? []) {
-    const date = dates.find((d) => sameDay(s.start, d))
+    const date = dates.find((d) => dateOf(s.start) === d)
     if (date) slotsByDay.get(date)!.push(s)
   }
   const week: Week | undefined = metaReady ? {
@@ -66,6 +64,14 @@ export function useWeek(dates: string[], sport: Sport, only: ClubId[]) {
 
 export function useMe() {
   return useQuery(q.me())
+}
+
+export function useClubSchedules(date: string) {
+  const courtQs = useQueries({ queries: directory.map((c) => q.courts(c.id)) })
+  const schedQs = useQueries({ queries: directory.map((c) => q.schedule(c.id, date)) })
+  const error = [...courtQs, ...schedQs].find((r) => r.error)?.error
+  const data = directory.map((club, i) => ({ club, courts: courtQs[i].data ?? [], blocks: schedQs[i].data ?? [] }))
+  return { data, error }
 }
 
 export function useOurBookings() {

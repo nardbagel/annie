@@ -33,7 +33,12 @@
         ]
       }
     ],
-    "annie/no-effect-member": "error"
+    "annie/no-effect-member": "error",
+    "annie/time-owner": "error",
+    "annie/react-query-owner": "error",
+    "annie/storage-owner": "error",
+    "annie/use-controls": "error",
+    "annie/phone-via-digits": "error"
   },
   "overrides": [
     {
