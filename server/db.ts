@@ -64,6 +64,10 @@ export function upsertUser(name: string, phone: string): User {
   return toUser(row)
 }
 
+export function userById(id: number): User {
+  return toUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id) as unknown as UserRow)
+}
+
 export function updateUser(id: number, u: Omit<User, 'id'>): User {
   const row = db.prepare('UPDATE users SET name = ?, phone = ?, member_ids = ? WHERE id = ? RETURNING *')
     .get(u.name, u.phone, JSON.stringify(u.memberIds), id) as unknown as UserRow
