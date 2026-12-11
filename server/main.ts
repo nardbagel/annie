@@ -117,11 +117,9 @@ const routes: [method: string, pattern: RegExp, handler: Handler][] = [
   }],
   ['PUT', /^\/api\/me$/, async (c) => {
     const user = need(c)
-    const b = await body<Partial<User>>(c.req)
-    const p = cleanPerson(b)
-    const memberIds = Object.fromEntries(Object.entries(b.memberIds ?? {}).filter(([k, v]) => isClub(k) && typeof v === 'string' && v.trim()).map(([k, v]) => [k, v!.trim()]))
+    const p = cleanPerson(await body<Person>(c.req))
     try {
-      return db.updateUser(user.id, { ...p, memberIds })
+      return db.updateUser(user.id, { ...p, memberIds: user.memberIds })
     } catch {
       throw new Fail(409, 'bad-request', 'Another account already uses that phone number')
     }

@@ -41,11 +41,11 @@ export async function resolveMember(club: ClubAdapter, person: Booker, ask: AskI
 
     const own = ids[club.id]?.trim()
     const here = own ? await club.getMember(own) : null
-    if (here && here.phone === phone) return { member: here, how: 'member-id' }
+    if (here) return { member: here, how: 'member-id' }
     for (const other of clubs.filter((c) => c.id !== club.id)) {
       const id = ids[other.id]?.trim()
       const there = id ? await other.getMember(id) : null
-      if (there && there.phone === phone) ({ firstName, lastName } = there)
+      if (there) ({ firstName, lastName } = there)
     }
 
     const byPhone = mostRecent(await club.findMembers({ phone }), club.id)

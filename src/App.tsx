@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
+import type { Person } from '../shared/api'
 import { Select, control } from './controls'
 import type { ClubId, Sport } from '../shared/types'
 import { ClubFilter } from './ClubFilter'
 import { MyBookings } from './MyBookings'
 import { directory, useAccount, useMe, useMyBookings, useWeek } from './queries'
-import { ProfileMenu, type Profile } from './ProfileMenu'
+import { ProfileMenu } from './ProfileMenu'
 import { Admin } from './Admin'
 import { BookingModal } from './BookingModal'
 import { WeekCalendar, mergeSlots, type MergedSlot } from './WeekCalendar'
@@ -29,11 +30,10 @@ export default function App() {
   const { data: me } = useMe()
   const profile = me ?? null
   const account = useAccount()
-  const saveProfile = async (p: Profile | null) => {
+  const saveProfile = async (p: Person | null) => {
     if (!p) return account.logout.mutate()
     if (me) return account.update.mutate(p)
     await account.login.mutateAsync(p)
-    if (Object.keys(p.memberIds).length) await account.update.mutateAsync(p)
   }
 
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart])

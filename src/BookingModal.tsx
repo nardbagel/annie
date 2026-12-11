@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ProfileForm, type Profile } from './ProfileMenu'
-import type { BookResult, BookingRecord, ClubOption, IdentityAnswer, IdentityQuestion } from '../shared/api'
+import type { BookResult, BookingRecord, ClubOption, IdentityAnswer, IdentityQuestion, Person } from '../shared/api'
 import type { ClubId } from '../shared/types'
 import type { MergedSlot } from './WeekCalendar'
 import { ApiError, clubName, rankOptions, useBook, useMyBookings } from './queries'
@@ -15,7 +15,7 @@ const HOW = {
 
 export function BookingModal({ slots, courts, flexibility, profile, onLogin, onClose }: {
   slots: MergedSlot[]; courts: number; flexibility: Record<string, number>
-  profile: Profile | null; onLogin: (p: Profile) => Promise<unknown>
+  profile: Profile | null; onLogin: (p: Person) => Promise<unknown>
   onClose: () => void
 }) {
   const [choice, setChoice] = useState(0)

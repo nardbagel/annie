@@ -90,7 +90,7 @@ export function useAccount() {
   }
   const login = useMutation({ mutationFn: (p: Person) => api.login(p), onSuccess: set })
   const logout = useMutation({ mutationFn: api.logout, onSuccess: () => set(null) })
-  const update = useMutation({ mutationFn: (u: Omit<User, 'id'>) => api.updateMe(u), onSuccess: set })
+  const update = useMutation({ mutationFn: (u: Person) => api.updateMe(u), onSuccess: set })
   return { login, logout, update }
 }
 
