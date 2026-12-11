@@ -1,5 +1,5 @@
-import type { ClubId, ReservationType, Slot } from './clubs'
-import type { ClubOption } from './booking'
+import type { ClubOption } from '../shared/api'
+import type { ClubId, ReservationType, Slot } from '../shared/types'
 
 export interface MergedSlot { date: string; start: string; minutes: number; options: ClubOption[] }
 

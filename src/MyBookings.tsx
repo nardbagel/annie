@@ -1,11 +1,11 @@
-import type { BookingRecord } from './booking'
+import type { BookingRecord } from '../shared/api'
 import { clubName, useCancel, useMyBookings } from './queries'
 import { dayOf, minutesBetween, timeOf } from './time'
 
-export function MyBookings({ phone, onClose }: { phone: string; onClose: () => void }) {
-  const { data: groups = [], isPending } = useMyBookings(phone)
+export function MyBookings({ onClose }: { onClose: () => void }) {
+  const { data: groups = [], isPending } = useMyBookings(true)
   const cancel = useCancel()
-  const cancelling = (g: BookingRecord[]) => cancel.isPending && cancel.variables?.bookingIds[0] === g[0].id
+  const cancelling = (g: BookingRecord[]) => cancel.isPending && cancel.variables === g[0].groupId
 
   return (
     <div className="fixed inset-0 z-10 flex justify-end bg-stone-900/30" onClick={onClose}>
@@ -26,7 +26,7 @@ export function MyBookings({ phone, onClose }: { phone: string; onClose: () => v
                 <div className="text-lg font-semibold">{timeOf(b.start)} <span className="text-sm font-normal text-stone-500">· {mins} min</span></div>
                 <div className="mt-1 text-sm">{clubName(b.clubId)}</div>
                 <div className="text-xs text-stone-500">{g.length > 1 ? `${g.length} courts: ${g.map((x) => x.courtId).join(', ')}` : `Court ${b.courtId}`}</div>
-                <button disabled={cancelling(g)} onClick={() => cancel.mutate({ clubId: b.clubId, bookingIds: g.map((x) => x.id) })}
+                <button disabled={cancelling(g)} onClick={() => cancel.mutate(b.groupId)}
                   className="mt-3 text-sm text-red-600 hover:underline disabled:opacity-50">
                   {cancelling(g) ? 'Cancelling…' : 'Cancel booking'}
                 </button>

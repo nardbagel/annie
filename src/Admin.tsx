@@ -1,4 +1,4 @@
-import { clubName, useCancel, useClubSchedules, useOurBookings } from './queries'
+import { clubName, useAdminCancel, useClubSchedules, useOurBookings } from './queries'
 import { clock, dateOf, dayOf, minutesBetween, minutesOfDay, timeOf, useNow } from './time'
 
 const DAY_START = 7 * 60
@@ -7,7 +7,7 @@ const PX_PER_MIN = 1.2
 
 export function Admin({ date, onDate }: { date: string; onDate: (d: string) => void }) {
   const { data, error } = useClubSchedules(date)
-  const cancel = useCancel()
+  const cancel = useAdminCancel()
 
   const ourBookings = useOurBookings().data ?? []
   const now = useNow()
@@ -71,7 +71,7 @@ export function Admin({ date, onDate }: { date: string; onDate: (d: string) => v
                       <div className="font-medium">{who ?? 'Member (private)'}</div>
                       <div className="opacity-80">{timeOf(b.start)} · {b.typeId}</div>
                       {who && b.bookingId && (
-                        <button onClick={() => cancel.mutate({ clubId: club.id, bookingIds: [b.bookingId!] })} className="absolute top-0.5 right-1 hidden rounded bg-white/20 px-1 group-hover:block">cancel</button>
+                        <button onClick={() => cancel.mutate({ clubId: club.id, bookingId: b.bookingId! })} className="absolute top-0.5 right-1 hidden rounded bg-white/20 px-1 group-hover:block">cancel</button>
                       )}
                     </div>
                   )

@@ -1,22 +1,16 @@
-import { SlotTakenError, clubById, clubs, type Booking, type ClubAdapter, type ClubId, type Member, type Slot } from './clubs'
-import { digits } from './clubs/util'
+import { SlotTakenError, type ClubAdapter } from './clubs/adapter.ts'
+import { clubById, clubs } from './clubs/index.ts'
+import { digits } from './clubs/util.ts'
+import { lastBookedByMember, markCancelled } from './db.ts'
+import type { BookResult, BookingRecord, ClubOption, MatchHow, Person } from '../shared/api.ts'
+import type { Booking, ClubId, Member, Slot } from '../shared/types.ts'
 
-export interface Person { name: string; phone: string; memberIds?: Partial<Record<ClubId, string>> }
-
-export type MatchHow = 'member-id' | 'name-and-phone' | 'confirmed' | 'created'
-
-export interface BookingRecord extends Booking {
-  memberName: string
-  phone: string
-  groupId: string
+export interface Booker extends Person {
+  memberIds: Partial<Record<ClubId, string>>
+  mustAsk: Set<ClubId>
+  link(clubId: ClubId, memberId: string): void
+  unlink(clubId: ClubId): void
 }
-
-const KEY = 'court-scheduler.bookings'
-export const loadBookings = (): BookingRecord[] => JSON.parse(localStorage.getItem(KEY) ?? '[]')
-const saveBookings = (b: BookingRecord[]) => localStorage.setItem(KEY, JSON.stringify(b))
-const record = (b: BookingRecord[]) => saveBookings([...loadBookings(), ...b])
-export const markCancelled = (clubId: ClubId, id: string) =>
-  saveBookings(loadBookings().map((b) => (b.clubId === clubId && b.id === id ? { ...b, status: 'cancelled' } : b)))
 
 function splitName(name: string) {
   const parts = name.trim().split(/\s+/)
@@ -26,10 +20,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}]/gu, '')
 const same = (a: string, b: string) => norm(a) === norm(b)
 
 export function mostRecent(members: Member[], clubId: ClubId): Member[] {
-  const lastBooked = new Map<string, string>()
-  for (const b of loadBookings()) {
-    if (b.clubId === clubId && b.start > (lastBooked.get(b.memberId) ?? '')) lastBooked.set(b.memberId, b.start)
-  }
+  const lastBooked = lastBookedByMember(clubId)
   const key = (m: Member) => [lastBooked.get(m.id) ?? '', m.updatedAt ?? ''] as const
   return [...members].sort((a, b) => {
     const [ab, au] = key(a), [bb, bu] = key(b)
@@ -43,36 +34,44 @@ export interface IdentityQuestion {
   candidates: Member[]
   close: Member[]
 }
-export type IdentityAnswer = { use: Member } | { create: true } | { retry: Person }
+export type IdentityAnswer = { use: Member } | { create: Person } | { retry: Person }
 export type AskIdentity = (q: IdentityQuestion) => Promise<IdentityAnswer>
 
-export async function resolveMember(club: ClubAdapter, person: Person, ask: AskIdentity): Promise<{ member: Member; how: MatchHow }> {
-  let tried = person
+export async function resolveMember(club: ClubAdapter, person: Booker, ask: AskIdentity): Promise<{ member: Member; how: MatchHow }> {
+  let tried: Person = person
   for (;;) {
     let { firstName, lastName } = splitName(tried.name)
     const phone = digits(tried.phone)
-    const ids = person.memberIds ?? {}
+    const ids = person.memberIds
 
-    const own = ids[club.id]?.trim()
-    const here = own ? await club.getMember(own) : null
-    if (here && here.phone === phone) return { member: here, how: 'member-id' }
+    const own = ids[club.id]
+    if (own) {
+      const here = await club.getMember(own)
+      if (here) return { member: here, how: 'member-id' }
+      delete ids[club.id]
+      person.unlink(club.id)
+    }
     for (const other of clubs.filter((c) => c.id !== club.id)) {
       const id = ids[other.id]?.trim()
       const there = id ? await other.getMember(id) : null
-      if (there && there.phone === phone) ({ firstName, lastName } = there)
+      if (there) ({ firstName, lastName } = there)
     }
 
     const byPhone = mostRecent(await club.findMembers({ phone }), club.id)
     const exact = byPhone.find((m) => same(m.firstName, firstName) && same(m.lastName, lastName))
-    if (exact) return { member: exact, how: 'name-and-phone' }
+    const firstLook = tried === person
+    if (exact && !(firstLook && person.mustAsk.has(club.id))) return { member: exact, how: 'name-and-phone' }
 
     const typed = norm(`${firstName}${lastName}`)
     const close = byPhone.filter((m) => editDistance(norm(`${m.firstName}${m.lastName}`), typed) <= 2)
     const answer = await ask({ club, tried, candidates: byPhone, close })
     if ('use' in answer) return { member: answer.use, how: 'confirmed' }
     if ('create' in answer) {
-      const n = splitName(tried.name)
-      return { member: await club.createMember({ ...n, phone: digits(tried.phone) }), how: 'created' }
+      const n = splitName(answer.create.name)
+      const member = await club.createMember({ ...n, phone: digits(answer.create.phone) })
+      ids[club.id] = member.id
+      person.link(club.id, member.id)
+      return { member, how: 'created' }
     }
     tried = answer.retry
   }
@@ -90,11 +89,11 @@ export function editDistance(a: string, b: string): number {
   return prev[b.length]
 }
 
-export interface BookResult { bookings: BookingRecord[]; member: Member; how: MatchHow; retried: number }
+type ClubBooked = Omit<BookResult, 'clubId' | 'skipped'>
 
 export class NotEnoughCourtsError extends Error {}
 
-export async function bookCourts(clubId: ClubId, candidates: Slot[], count: number, person: Person, ask: AskIdentity): Promise<BookResult> {
+export async function bookCourts(clubId: ClubId, candidates: Slot[], count: number, person: Booker, ask: AskIdentity): Promise<ClubBooked> {
   const club = clubById[clubId]
   const { member, how } = await resolveMember(club, person, ask)
   const got: Booking[] = []
@@ -113,8 +112,7 @@ export async function bookCourts(clubId: ClubId, candidates: Slot[], count: numb
     throw new NotEnoughCourtsError(`Only ${got.length} of ${count} courts were still free`)
   }
   const groupId = crypto.randomUUID()
-  const records = got.map((b) => ({ ...b, memberId: member.id, memberName: `${member.firstName} ${member.lastName}`, phone: digits(person.phone), groupId }))
-  record(records)
+  const records: BookingRecord[] = got.map((b) => ({ ...b, memberId: member.id, memberName: `${member.firstName} ${member.lastName}`, phone: digits(person.phone), groupId }))
   return { bookings: records, member, how, retried }
 }
 
@@ -122,27 +120,16 @@ async function rollback(club: ClubAdapter, got: Booking[]) {
   await Promise.allSettled(got.map((b) => club.cancel(b.id)))
 }
 
-export interface ClubOption { clubId: ClubId; candidates: Slot[] }
-
-export function rankOptions(options: ClubOption[], flexibility: Record<ClubId, number>): ClubOption[] {
-  return [...options].sort((a, b) => flexibility[a.clubId] - flexibility[b.clubId] || b.candidates.length - a.candidates.length)
-}
-
-export interface BookAnywhereResult extends BookResult {
-  clubId: ClubId
-  skipped?: 'full' | 'not-a-member'
-}
-
 class NeedsIdentity extends Error {}
 export class SlotInPastError extends Error {}
 const dontAsk: AskIdentity = () => Promise.reject(new NeedsIdentity())
 
-export async function bookAnywhere(options: ClubOption[], count: number, person: Person, ask: AskIdentity): Promise<BookAnywhereResult> {
+export async function bookAnywhere(options: ClubOption[], count: number, person: Booker, ask: AskIdentity): Promise<BookResult> {
   if (options.some((o) => o.candidates.some((c) => Date.parse(c.start) <= Date.now()))) {
     throw new SlotInPastError('That time has already started')
   }
   let last: unknown
-  let firstSkip: BookAnywhereResult['skipped']
+  let firstSkip: BookResult['skipped']
   const attempt = async (o: ClubOption, i: number, asker: AskIdentity) => {
     try {
       const r = await bookCourts(o.clubId, o.candidates, count, person, asker)

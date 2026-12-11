@@ -1,9 +1,6 @@
-const realFetch = globalThis.fetch
-globalThis.fetch = (url, init) => realFetch(`http://localhost:5173${url}`, init)
-
-const { northside } = await import('../src/clubs/northside')
-const { riverside } = await import('../src/clubs/riverside')
-const { SlotTakenError } = await import('../src/clubs/types')
+import { SlotTakenError } from '../server/clubs/adapter.ts'
+import { northside } from '../server/clubs/northside.ts'
+import { riverside } from '../server/clubs/riverside.ts'
 type Club = typeof northside
 
 async function race(club: Club, date: string, typeId: string, a: string, b: string) {

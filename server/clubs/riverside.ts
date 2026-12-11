@@ -1,8 +1,10 @@
-import { SlotTakenError, type Booking, type CourtBlock, type ClubAdapter, type Court, type Member, type ReservationType, type Slot, type Sport } from './types'
-import { HttpError, digits, request, toZonedIso, zonedToUtc } from './util'
+import { SlotTakenError, type ClubAdapter } from './adapter.ts'
+import { clubName } from '../../shared/api.ts'
+import { type Booking, type CourtBlock, type Court, type Member, type ReservationType, type Slot, type Sport } from '../../shared/types.ts'
+import { HttpError, digits, request, toZonedIso, zonedToUtc } from './util.ts'
 
-const BASE = '/api/riverside/v1'
-const api = <T>(path: string, init?: RequestInit) => request<T>(BASE, path, init)
+const BASE = 'https://club-b-production.up.railway.app/v1'
+const api = <T>(path: string, init?: RequestInit) => request<T>(BASE, path, { ...init, headers: { 'X-Api-Key': process.env.CLUB_API_KEY ?? '', ...init?.headers } })
 const GRID_MINUTES = 15
 
 interface RawFacility { timezone: string; courts: { courtNumber: number; lines: string[] }[]; hours: Record<string, { open: string; close: string }> }
@@ -55,7 +57,7 @@ function toBooking(r: RawReservation): Booking {
 
 export const riverside: ClubAdapter = {
   id: 'riverside',
-  name: 'Riverside Sports Center',
+  name: clubName('riverside'),
 
   async listReservationTypes() {
     const acts = await getActivities()

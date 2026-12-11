@@ -25,7 +25,29 @@ const TIME_MSG = 'Date/time math and formatting live in src/time.ts (dateOf, tod
 export default {
   meta: { name: 'annie' },
   rules: {
-    'time-owner': scoped(['src/time.ts', 'src/clubs/'], (context) => ({
+    'backend-only-fetch': {
+      create(context) {
+        const message = "Frontend calls go to our backend only: fetch(`/api/...`) from src/api.ts. Add the club call as a backend route in server/main.ts."
+        const head = (arg) => {
+          if (arg?.type === 'Literal' && typeof arg.value === 'string') return arg.value
+          if (arg?.type === 'TemplateLiteral') return arg.quasis[0].value.cooked
+          return null
+        }
+        const isFetch = (callee) =>
+          (callee.type === 'Identifier' && callee.name === 'fetch') ||
+          (callee.type === 'MemberExpression' && !callee.computed && callee.property.name === 'fetch')
+        return {
+          CallExpression(node) {
+            if (!isFetch(node.callee)) return
+            if (!head(node.arguments[0])?.startsWith('/api/')) context.report({ node, message })
+          },
+          NewExpression(node) {
+            if (node.callee.type === 'Identifier' && ['WebSocket', 'EventSource', 'XMLHttpRequest'].includes(node.callee.name)) context.report({ node, message })
+          },
+        }
+      },
+    },
+    'time-owner': scoped(['src/time.ts'], (context) => ({
       CallExpression(node) {
         const c = node.callee
         if (c.type === 'MemberExpression' && !c.computed && DATE_METHODS.test(c.property.name)) context.report({ node, message: TIME_MSG })
@@ -44,10 +66,10 @@ export default {
         if (!allowed) context.report({ node, message: 'React Query is only used inside src/queries.ts. Add a hook there (like useClubSchedules or useWeek) and import it.' })
       },
     })),
-    'storage-owner': scoped(['src/booking.ts', 'src/profile.ts'], (context) => ({
+    'storage-owner': scoped([], (context) => ({
       Identifier(node) {
         if (node.name === 'localStorage' || node.name === 'sessionStorage') {
-          context.report({ node, message: 'Browser storage has two owners: src/booking.ts (bookings) and src/profile.ts (useProfile). Go through them; do not add new keys elsewhere.' })
+          context.report({ node, message: 'The frontend keeps no state in browser storage. Users, sessions and bookings live in the backend; add a route in server/main.ts and call it through src/api.ts.' })
         }
       },
     })),
@@ -58,10 +80,10 @@ export default {
         }
       },
     })),
-    'phone-via-digits': scoped(['src/clubs/util.ts'], (context) => ({
+    'phone-via-digits': scoped([], (context) => ({
       Literal(node) {
         if (node.regex && /\\D|\[\^0-9\]|\[\^\\d\]/.test(node.regex.pattern)) {
-          context.report({ node, message: 'Normalize phone numbers with digits() from src/clubs/util.ts so every comparison uses the same form.' })
+          context.report({ node, message: 'The frontend sends phone numbers as typed. The backend normalizes them with digits() in server/clubs/util.ts.' })
         }
       },
     })),

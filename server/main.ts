@@ -1,0 +1,178 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { NotEnoughCourtsError, SlotInPastError, bookAnywhere, cancelGroup, type AskIdentity, type Booker, type IdentityAnswer as ServerAnswer, type IdentityQuestion as ServerQuestion } from './booking.ts'
+import { clubById } from './clubs/index.ts'
+import { digits } from './clubs/util.ts'
+import * as db from './db.ts'
+import type { ApiErrorCode, BookRequest, BookResponse, IdentityAnswer, IdentityQuestion, Person, User } from '../shared/api.ts'
+import type { ClubId } from '../shared/types.ts'
+
+class Fail extends Error {
+  readonly status: number
+  readonly code: ApiErrorCode
+  constructor(status: number, code: ApiErrorCode, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+class NeedsAnswer extends Error {
+  readonly question: IdentityQuestion
+  constructor(q: ServerQuestion) {
+    super('needs identity answer')
+    this.question = { clubId: q.club.id, tried: { name: q.tried.name, phone: q.tried.phone }, candidates: q.candidates, close: q.close }
+  }
+}
+
+interface Ctx { req: IncomingMessage; res: ServerResponse; url: URL; params: string[]; token?: string; user: User | null }
+type Handler = (ctx: Ctx) => unknown
+
+const SESSION = 'annie_session'
+const isClub = (s: string): s is ClubId => s in clubById
+
+const cookie = (req: IncomingMessage, name: string) =>
+  req.headers.cookie?.split(';').map((c) => c.trim().split('=')).find(([k]) => k === name)?.[1]
+
+async function body<T>(req: IncomingMessage): Promise<T> {
+  let text = ''
+  for await (const chunk of req) text += chunk
+  try { return JSON.parse(text || '{}') } catch { throw new Fail(400, 'bad-request', 'Body must be JSON') }
+}
+
+const need = (ctx: Ctx): User => {
+  if (!ctx.user) throw new Fail(401, 'unauthorized', 'Log in first')
+  return ctx.user
+}
+
+const club = (ctx: Ctx) => {
+  const id = ctx.params[0]
+  if (!isClub(id)) throw new Fail(404, 'not-found', `No club ${id}`)
+  return clubById[id]
+}
+
+const param = (ctx: Ctx, name: string) => {
+  const v = ctx.url.searchParams.get(name)
+  if (!v) throw new Fail(400, 'bad-request', `Missing ${name}`)
+  return v
+}
+
+const cleanPerson = (p: Partial<Person> | undefined): Person => {
+  const name = p?.name?.trim(), phone = digits(p?.phone ?? '')
+  if (!name || phone.length < 7) throw new Fail(400, 'bad-request', 'Name and phone are required')
+  return { name, phone }
+}
+
+function askFrom(answers: BookRequest['answers'] = {}): AskIdentity {
+  const used = new Set<ClubId>()
+  return async (q) => {
+    const a: IdentityAnswer | undefined = answers[q.club.id]
+    if (!a || used.has(q.club.id)) throw new NeedsAnswer(q)
+    used.add(q.club.id)
+    if ('use' in a) {
+      const m = q.candidates.find((c) => c.id === a.use) ?? await q.club.getMember(a.use)
+      if (!m) throw new NeedsAnswer(q)
+      return { use: m } satisfies ServerAnswer
+    }
+    return a
+  }
+}
+
+async function book(ctx: Ctx): Promise<BookResponse> {
+  const user = need(ctx)
+  const r = await body<BookRequest>(ctx.req)
+  if (!Array.isArray(r.options) || !r.options.length || !(r.courts >= 1)) throw new Fail(400, 'bad-request', 'options and courts are required')
+  const replace = (r.replaceGroupIds ?? []).map((g) => db.groupFor(user.id, g)).filter((g) => g.length)
+  try {
+    const booker: Booker = {
+      ...user,
+      memberIds: { ...user.memberIds },
+      mustAsk: new Set(Object.keys(r.answers ?? {}).filter(isClub)),
+      link: (clubId, memberId) => db.setMemberId(user.id, clubId, memberId),
+      unlink: (clubId) => db.clearMemberId(user.id, clubId),
+    }
+    const booked = await bookAnywhere(r.options, r.courts, booker, askFrom(r.answers))
+    db.recordBookings(user.id, booked.bookings)
+    db.setMemberId(user.id, booked.clubId, booked.member.id)
+    for (const g of replace) await cancelGroup(g[0].clubId, g.map((b) => b.id))
+    return { booked }
+  } catch (e) {
+    if (e instanceof NeedsAnswer) return { question: e.question }
+    if (e instanceof SlotInPastError) throw new Fail(409, 'slot-in-past', e.message)
+    if (e instanceof NotEnoughCourtsError) throw new Fail(409, 'not-enough-courts', e.message)
+    throw e
+  }
+}
+
+const routes: [method: string, pattern: RegExp, handler: Handler][] = [
+  ['GET', /^\/api\/clubs\/([\w-]+)\/courts$/, (c) => club(c).listCourts()],
+  ['GET', /^\/api\/clubs\/([\w-]+)\/types$/, (c) => club(c).listReservationTypes()],
+  ['GET', /^\/api\/clubs\/([\w-]+)\/availability$/, (c) => club(c).getAvailability(param(c, 'date'), param(c, 'typeId'))],
+  ['GET', /^\/api\/clubs\/([\w-]+)\/schedule$/, (c) => club(c).getSchedule(param(c, 'date'))],
+
+  ['GET', /^\/api\/me$/, (c) => c.user],
+  ['POST', /^\/api\/login$/, async (c) => {
+    const p = cleanPerson(await body<Person>(c.req))
+    const user = db.upsertUser(p.name, p.phone)
+    const token = db.createSession(user.id)
+    c.res.setHeader('Set-Cookie', `${SESSION}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${60 * 60 * 24 * 365}`)
+    return user
+  }],
+  ['POST', /^\/api\/logout$/, (c) => {
+    if (c.token) db.deleteSession(c.token)
+    c.res.setHeader('Set-Cookie', `${SESSION}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`)
+    return null
+  }],
+  ['PUT', /^\/api\/me$/, async (c) => {
+    const user = need(c)
+    const p = cleanPerson(await body<Person>(c.req))
+    try {
+      return db.updateUser(user.id, { ...p, memberIds: user.memberIds })
+    } catch {
+      throw new Fail(409, 'bad-request', 'Another account already uses that phone number')
+    }
+  }],
+
+  ['GET', /^\/api\/bookings\/mine$/, (c) => db.upcomingGroups(need(c).id)],
+  ['POST', /^\/api\/bookings$/, book],
+  ['POST', /^\/api\/bookings\/cancel$/, async (c) => {
+    const user = need(c)
+    const { groupId } = await body<{ groupId: string }>(c.req)
+    const g = db.groupFor(user.id, groupId)
+    if (!g.length) throw new Fail(404, 'not-found', 'No such booking')
+    await cancelGroup(g[0].clubId, g.map((b) => b.id))
+    return null
+  }],
+
+  ['GET', /^\/api\/admin\/bookings$/, () => db.allBookings()],
+  ['POST', /^\/api\/admin\/cancel$/, async (c) => {
+    const { clubId, bookingId } = await body<{ clubId: string; bookingId: string }>(c.req)
+    if (!isClub(clubId) || !db.findBooking(clubId, bookingId)) throw new Fail(404, 'not-found', 'We did not make that booking')
+    await cancelGroup(clubId, [bookingId])
+    return null
+  }],
+]
+
+const send = (res: ServerResponse, status: number, data: unknown) => {
+  res.writeHead(status, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify(data ?? null))
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://localhost')
+  const token = cookie(req, SESSION)
+  const user = token ? db.userForSession(token) : null
+  try {
+    for (const [method, pattern, handler] of routes) {
+      const m = req.method === method && url.pathname.match(pattern)
+      if (m) return send(res, 200, await handler({ req, res, url, params: m.slice(1), token, user }))
+    }
+    throw new Fail(404, 'not-found', `No route ${req.method} ${url.pathname}`)
+  } catch (e) {
+    if (e instanceof Fail) return send(res, e.status, { error: e.code, message: e.message })
+    console.error(e)
+    send(res, 500, { error: 'internal', message: e instanceof Error ? e.message : String(e) })
+  }
+})
+
+const port = Number(process.env.PORT ?? 8787)
+server.listen(port, () => console.log(`api listening on http://localhost:${port}`))

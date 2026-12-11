@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
+import type { Person } from '../shared/api'
 import { Select, control } from './controls'
-import type { ClubId, Sport } from './clubs'
+import type { ClubId, Sport } from '../shared/types'
 import { ClubFilter } from './ClubFilter'
 import { MyBookings } from './MyBookings'
-import { directory, useMyBookings, useWeek } from './queries'
+import { directory, useAccount, useMe, useMyBookings, useWeek } from './queries'
 import { ProfileMenu } from './ProfileMenu'
-import { useProfile } from './profile'
 import { Admin } from './Admin'
 import { BookingModal } from './BookingModal'
 import { WeekCalendar } from './WeekCalendar'
@@ -22,12 +22,19 @@ export default function App() {
   const [picked, setPicked] = useState<MergedSlot[]>()
   const [selectedClubs, setSelectedClubs] = useState<ClubId[]>(directory.map((c) => c.id))
   const [showMine, setShowMine] = useState(false)
-  const { profile, setProfile, learnMemberId } = useProfile()
+  const { data: me } = useMe()
+  const profile = me ?? null
+  const account = useAccount()
+  const saveProfile = async (p: Person | null) => {
+    if (!p) return account.logout.mutate()
+    if (me) return account.update.mutate(p)
+    await account.login.mutateAsync(p)
+  }
 
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart])
 
-  const { week, loading, fetching, error } = useWeek(dates, sport, selectedClubs)
-  const { data: mine } = useMyBookings(profile?.phone)
+  const { week, loading, error } = useWeek(dates, sport, selectedClubs)
+  const { data: mine } = useMyBookings(!!me)
 
   const maxCourts = week?.maxCourts ?? 1
   const effCourts = Math.min(courts, maxCourts)
@@ -54,7 +61,7 @@ export default function App() {
                 My bookings{upcoming > 0 && <span className="ml-1.5 rounded-full bg-emerald-600 px-1.5 text-xs text-white">{upcoming}</span>}
               </button>
             )}
-            <ProfileMenu profile={profile} onChange={setProfile} />
+            <ProfileMenu profile={profile} onChange={saveProfile} />
           </div>
         )}
       </div>
@@ -105,21 +112,19 @@ export default function App() {
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-emerald-400" /> click to book</span>
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-emerald-100" /> open</span>
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-stone-100" /> unavailable</span>
-            <span className="ml-auto text-stone-400">Both clubs, one calendar. We pick the court.</span>
           </div>
           {error && <p className="mt-4 text-red-600">{String(error)}</p>}
           <div className={`mt-4 transition-opacity ${loading ? 'opacity-50' : ''}`}>
-            {fetching && !loading && <p className="mb-1 text-right text-[11px] text-stone-400">refreshing…</p>}
             <WeekCalendar dates={dates} slots={merged} onPick={setPicked} />
           </div>
         </>
       )}
 
       {picked && week && (
-        <BookingModal slots={picked} courts={effCourts} flexibility={week.flexibility} profile={profile} onProfile={setProfile}
-          onClose={() => setPicked(undefined)} onBooked={learnMemberId} />
+        <BookingModal slots={picked} courts={effCourts} flexibility={week.flexibility} profile={profile} onLogin={saveProfile}
+          onClose={() => setPicked(undefined)} />
       )}
-      {showMine && profile && <MyBookings phone={profile.phone} onClose={() => setShowMine(false)} />}
+      {showMine && profile && <MyBookings onClose={() => setShowMine(false)} />}
     </main>
   )
 }

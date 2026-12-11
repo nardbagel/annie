@@ -47,6 +47,7 @@
         "src/**/*.tsx"
       ],
       "rules": {
+        "annie/backend-only-fetch": "error",
         "no-restricted-imports": [
           "error",
           {
@@ -59,26 +60,15 @@
                   "useInsertionEffect"
                 ],
                 "message": "No effects. Derive during render, handle it in the event, use useSyncExternalStore, or put the fetch in a React Query hook in src/queries.ts."
-              },
-              {
-                "name": "./clubs",
-                "allowTypeImports": true,
-                "message": "UI never calls a club adapter. Import from ./queries, the interface layer."
-              },
-              {
-                "name": "./booking",
-                "allowTypeImports": true,
-                "message": "UI never calls the booking layer directly. Import a hook or helper from ./queries."
               }
             ],
             "patterns": [
               {
                 "group": [
-                  "./clubs/*",
-                  "../clubs/*"
+                  "**/server",
+                  "**/server/**"
                 ],
-                "allowTypeImports": true,
-                "message": "UI never calls a club adapter. Import from ./queries, the interface layer."
+                "message": "The frontend never imports backend code. Call the backend through src/api.ts; share types via ../shared."
               }
             ]
           }
@@ -87,43 +77,80 @@
           "error",
           {
             "name": "fetch",
-            "message": "UI never fetches. Add a React Query hook in src/queries.ts."
+            "message": "Frontend never fetches directly. Add a call to src/api.ts (which only hits our /api backend) and a hook in src/queries.ts."
           },
           {
             "name": "XMLHttpRequest",
-            "message": "UI never fetches. Add a React Query hook in src/queries.ts."
+            "message": "Frontend never fetches directly. Add a call to src/api.ts (which only hits our /api backend) and a hook in src/queries.ts."
           },
           {
             "name": "WebSocket",
-            "message": "UI never fetches. Add a React Query hook in src/queries.ts."
+            "message": "Frontend never fetches directly. Add a call to src/api.ts (which only hits our /api backend) and a hook in src/queries.ts."
+          },
+          {
+            "name": "EventSource",
+            "message": "Frontend never fetches directly. Add a call to src/api.ts (which only hits our /api backend) and a hook in src/queries.ts."
           }
         ]
       }
     },
     {
       "files": [
-        "src/clubs/**",
-        "src/booking.ts",
-        "src/queries.ts"
+        "src/api.ts"
+      ],
+      "rules": {
+        "no-restricted-globals": "off"
+      }
+    },
+    {
+      "files": [
+        "shared/**"
       ],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
-            "paths": [
+            "patterns": [
               {
-                "name": "react",
-                "importNames": [
-                  "useEffect",
-                  "useLayoutEffect",
-                  "useInsertionEffect"
+                "group": [
+                  "**/server",
+                  "**/server/**",
+                  "**/src",
+                  "**/src/**",
+                  "react",
+                  "@tanstack/*",
+                  "node:*"
                 ],
-                "message": "No effects. Derive during render, handle it in the event, use useSyncExternalStore, or put the fetch in a React Query hook in src/queries.ts."
+                "message": "shared/ holds plain types and pure helpers used by both sides. No backend, frontend, or runtime-specific imports."
               }
             ]
           }
-        ],
-        "no-restricted-globals": "off"
+        ]
+      }
+    },
+    {
+      "files": [
+        "server/**",
+        "scripts/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src",
+                  "**/src/**",
+                  "react",
+                  "react-dom",
+                  "@tanstack/*"
+                ],
+                "message": "The backend never imports frontend code. Share types via ../shared."
+              }
+            ]
+          }
+        ]
       }
     }
   ]
