@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { NotEnoughCourtsError, SlotInPastError, bookAnywhere, cancelGroup, type AskIdentity, type IdentityAnswer as ServerAnswer, type IdentityQuestion as ServerQuestion } from './booking.ts'
+import { NotEnoughCourtsError, SlotInPastError, bookAnywhere, cancelGroup, type AskIdentity, type Booker, type IdentityAnswer as ServerAnswer, type IdentityQuestion as ServerQuestion } from './booking.ts'
 import { clubById } from './clubs/index.ts'
 import { digits } from './clubs/util.ts'
 import * as db from './db.ts'
@@ -83,7 +83,14 @@ async function book(ctx: Ctx): Promise<BookResponse> {
   if (!Array.isArray(r.options) || !r.options.length || !(r.courts >= 1)) throw new Fail(400, 'bad-request', 'options and courts are required')
   const replace = (r.replaceGroupIds ?? []).map((g) => db.groupFor(user.id, g)).filter((g) => g.length)
   try {
-    const booked = await bookAnywhere(r.options, r.courts, user, askFrom(r.answers))
+    const booker: Booker = {
+      ...user,
+      memberIds: { ...user.memberIds },
+      mustAsk: new Set(Object.keys(r.answers ?? {}).filter(isClub)),
+      link: (clubId, memberId) => db.setMemberId(user.id, clubId, memberId),
+      unlink: (clubId) => db.clearMemberId(user.id, clubId),
+    }
+    const booked = await bookAnywhere(r.options, r.courts, booker, askFrom(r.answers))
     db.recordBookings(user.id, booked.bookings)
     db.setMemberId(user.id, booked.clubId, booked.member.id)
     for (const g of replace) await cancelGroup(g[0].clubId, g.map((b) => b.id))

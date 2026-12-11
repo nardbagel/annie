@@ -74,6 +74,10 @@ export function setMemberId(userId: number, clubId: ClubId, memberId: string) {
   db.prepare(`UPDATE users SET member_ids = json_set(member_ids, '$.' || ?, ?) WHERE id = ?`).run(clubId, memberId, userId)
 }
 
+export function clearMemberId(userId: number, clubId: ClubId) {
+  db.prepare(`UPDATE users SET member_ids = json_remove(member_ids, '$.' || ?) WHERE id = ?`).run(clubId, userId)
+}
+
 export function createSession(userId: number): string {
   const token = crypto.randomUUID()
   db.prepare('INSERT INTO sessions (token, user_id) VALUES (?, ?)').run(token, userId)

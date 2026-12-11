@@ -5,7 +5,12 @@ import { lastBookedByMember, markCancelled } from './db.ts'
 import type { BookResult, BookingRecord, ClubOption, MatchHow, Person } from '../shared/api.ts'
 import type { Booking, ClubId, Member, Slot } from '../shared/types.ts'
 
-export interface Booker extends Person { memberIds: Partial<Record<ClubId, string>> }
+export interface Booker extends Person {
+  memberIds: Partial<Record<ClubId, string>>
+  mustAsk: Set<ClubId>
+  link(clubId: ClubId, memberId: string): void
+  unlink(clubId: ClubId): void
+}
 
 function splitName(name: string) {
   const parts = name.trim().split(/\s+/)
@@ -37,11 +42,16 @@ export async function resolveMember(club: ClubAdapter, person: Booker, ask: AskI
   for (;;) {
     let { firstName, lastName } = splitName(tried.name)
     const phone = digits(tried.phone)
-    const ids = person.memberIds ?? {}
+    const ids = person.memberIds
 
-    const own = ids[club.id]?.trim()
-    const here = own ? await club.getMember(own) : null
-    if (here) return { member: here, how: 'member-id' }
+    const own = ids[club.id]
+    if (own) {
+      const here = await club.getMember(own)
+      if (here) return { member: here, how: 'member-id' }
+      delete ids[club.id]
+      person.unlink(club.id)
+      person.mustAsk.add(club.id)
+    }
     for (const other of clubs.filter((c) => c.id !== club.id)) {
       const id = ids[other.id]?.trim()
       const there = id ? await other.getMember(id) : null
@@ -50,7 +60,8 @@ export async function resolveMember(club: ClubAdapter, person: Booker, ask: AskI
 
     const byPhone = mostRecent(await club.findMembers({ phone }), club.id)
     const exact = byPhone.find((m) => same(m.firstName, firstName) && same(m.lastName, lastName))
-    if (exact) return { member: exact, how: 'name-and-phone' }
+    const firstLook = tried === person
+    if (exact && !(firstLook && person.mustAsk.has(club.id))) return { member: exact, how: 'name-and-phone' }
 
     const typed = norm(`${firstName}${lastName}`)
     const close = byPhone.filter((m) => editDistance(norm(`${m.firstName}${m.lastName}`), typed) <= 2)
@@ -58,7 +69,10 @@ export async function resolveMember(club: ClubAdapter, person: Booker, ask: AskI
     if ('use' in answer) return { member: answer.use, how: 'confirmed' }
     if ('create' in answer) {
       const n = splitName(answer.create.name)
-      return { member: await club.createMember({ ...n, phone: digits(answer.create.phone) }), how: 'created' }
+      const member = await club.createMember({ ...n, phone: digits(answer.create.phone) })
+      ids[club.id] = member.id
+      person.link(club.id, member.id)
+      return { member, how: 'created' }
     }
     tried = answer.retry
   }
