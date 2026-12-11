@@ -2,9 +2,9 @@ import { useRef, useState } from 'react'
 import type { ClubId } from './clubs'
 import { ProfileForm } from './ProfileMenu'
 import type { BookAnywhereResult, BookingRecord, IdentityAnswer, IdentityQuestion, Person } from './booking'
-import type { MergedSlot } from './WeekCalendar'
+import type { MergedSlot } from './slots'
 import { NotEnoughCourtsError, SlotInPastError, clubName, rankOptions, upcomingFor, useBook } from './queries'
-import { dayOf, timeOf } from './time'
+import { addMinutes, dayOf, timeOf } from './time'
 
 const HOW = {
   'member-id': 'Matched your member id',
@@ -34,7 +34,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
 
   const [conflict, setConflict] = useState<{ person: Person; groups: BookingRecord[][] }>()
   const slotStart = Date.parse(slot.start)
-  const slotEnd = slotStart + slot.minutes * 60000
+  const slotEnd = Date.parse(addMinutes(slot.start, slot.minutes))
   const overlapping = (phone: string) =>
     upcomingFor(phone).filter((g) => Date.parse(g[0].start) < slotEnd && slotStart < Date.parse(g[0].end))
 
@@ -64,7 +64,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
               ))}
             </ul>
             <p className="mt-3 text-sm text-stone-600">
-              Swap it for {timeOf(slot.start)} – {timeOf(new Date(slotEnd).toISOString())}? We'll book the new time first and only cancel the old one if that works.
+              Swap it for {timeOf(slot.start)} – {timeOf(addMinutes(slot.start, slot.minutes))}? We'll book the new time first and only cancel the old one if that works.
             </p>
             <div className="mt-6 flex flex-col gap-2">
               <button onClick={() => book(conflict.person, conflict.groups)} className="rounded-lg bg-emerald-600 py-2.5 font-medium text-white">Cancel old booking and book this one</button>
@@ -93,7 +93,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onProfile, o
           <div>
             <p className="text-sm text-stone-500">{dayOf(slot.start)}</p>
             <h2 className="text-xl font-semibold">
-              {timeOf(slot.start)} – {timeOf(new Date(Date.parse(slot.start) + slot.minutes * 60000).toISOString())}
+              {timeOf(slot.start)} – {timeOf(addMinutes(slot.start, slot.minutes))}
             </h2>
             <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
               <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-medium text-emerald-900">{slot.minutes} min</span>

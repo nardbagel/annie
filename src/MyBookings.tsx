@@ -1,6 +1,6 @@
 import type { BookingRecord } from './booking'
 import { clubName, useCancel, useMyBookings } from './queries'
-import { dayOf, timeOf } from './time'
+import { dayOf, minutesBetween, timeOf } from './time'
 
 export function MyBookings({ phone, onClose }: { phone: string; onClose: () => void }) {
   const { data: groups = [], isPending } = useMyBookings(phone)
@@ -19,7 +19,7 @@ export function MyBookings({ phone, onClose }: { phone: string; onClose: () => v
         <ul className="mt-4 space-y-3">
           {groups.map((g) => {
             const b = g[0]
-            const mins = (Date.parse(b.end) - Date.parse(b.start)) / 60000
+            const mins = minutesBetween(b.start, b.end)
             return (
               <li key={b.groupId} className="rounded-xl border border-stone-200 p-4">
                 <div className="text-sm text-stone-500">{dayOf(b.start)}</div>
