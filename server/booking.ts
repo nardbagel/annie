@@ -50,7 +50,6 @@ export async function resolveMember(club: ClubAdapter, person: Booker, ask: AskI
       if (here) return { member: here, how: 'member-id' }
       delete ids[club.id]
       person.unlink(club.id)
-      person.mustAsk.add(club.id)
     }
     for (const other of clubs.filter((c) => c.id !== club.id)) {
       const id = ids[other.id]?.trim()
