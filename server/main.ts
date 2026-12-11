@@ -1,9 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { NotEnoughCourtsError, SlotInPastError, bookAnywhere, cancelGroup, type AskIdentity, type Booker, type IdentityAnswer as ServerAnswer, type IdentityQuestion as ServerQuestion } from './booking.ts'
+import { NotEnoughCourtsError, SlotInPastError, bookAnywhere, cancelGroup, linkMember, type AskIdentity, type Booker, type IdentityAnswer as ServerAnswer, type IdentityQuestion as ServerQuestion, type LinkRefusal } from './booking.ts'
 import { clubById } from './clubs/index.ts'
 import { digits } from './clubs/util.ts'
 import * as db from './db.ts'
-import type { ApiErrorCode, BookRequest, BookResponse, IdentityAnswer, IdentityQuestion, Person, User } from '../shared/api.ts'
+import type { ApiErrorCode, BookRequest, BookResponse, IdentityAnswer, IdentityQuestion, LinkRequest, Person, User } from '../shared/api.ts'
 import type { ClubId } from '../shared/types.ts'
 
 class Fail extends Error {
@@ -103,6 +103,23 @@ async function book(ctx: Ctx): Promise<BookResponse> {
   }
 }
 
+const refusals: Record<LinkRefusal, (clubName: string, memberId: string) => Fail> = {
+  'no-such-member': (clubName, memberId) => new Fail(404, 'not-found', `No member ${memberId} at ${clubName}`),
+  'different-person': () => new Fail(409, 'member-mismatch', 'That member id is registered under a different name and phone number'),
+}
+
+async function link(ctx: Ctx): Promise<User> {
+  const user = need(ctx)
+  const r = await body<LinkRequest>(ctx.req)
+  if (typeof r.clubId !== 'string' || !isClub(r.clubId)) throw new Fail(400, 'bad-request', 'Unknown club')
+  if (typeof r.memberId !== 'string' || !r.memberId.trim()) throw new Fail(400, 'bad-request', 'memberId is required')
+  const club = clubById[r.clubId]
+  const outcome = await linkMember(club, user, r.memberId)
+  if ('refused' in outcome) throw refusals[outcome.refused](club.name, r.memberId)
+  db.setMemberId(user.id, club.id, outcome.member.id)
+  return db.userById(user.id)
+}
+
 const routes: [method: string, pattern: RegExp, handler: Handler][] = [
   ['GET', /^\/api\/clubs\/([\w-]+)\/courts$/, (c) => club(c).listCourts()],
   ['GET', /^\/api\/clubs\/([\w-]+)\/types$/, (c) => club(c).listReservationTypes()],
@@ -131,6 +148,8 @@ const routes: [method: string, pattern: RegExp, handler: Handler][] = [
       throw new Fail(409, 'bad-request', 'Another account already uses that phone number')
     }
   }],
+
+  ['POST', /^\/api\/me\/links$/, link],
 
   ['GET', /^\/api\/bookings\/mine$/, (c) => db.upcomingGroups(need(c).id)],
   ['POST', /^\/api\/bookings$/, book],

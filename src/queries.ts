@@ -1,5 +1,5 @@
 import { QueryClient, queryOptions, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { directory, type BookRequest, type Person, type User } from '../shared/api'
+import { directory, type BookRequest, type LinkRequest, type Person, type User } from '../shared/api'
 import type { ClubId, ReservationType, Slot, Sport } from '../shared/types'
 import { api } from './api'
 import type { DayData } from './slots'
@@ -97,6 +97,14 @@ export function useAccount() {
   const logout = useMutation({ mutationFn: api.logout, onSuccess: () => set(null) })
   const update = useMutation({ mutationFn: (u: Person) => api.updateMe(u), onSuccess: set })
   return { login, logout, update }
+}
+
+export function useLinkMember() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (r: LinkRequest) => api.linkMember(r),
+    onSuccess: (u) => qc.setQueryData(q.me().queryKey, u),
+  })
 }
 
 export function useBook() {

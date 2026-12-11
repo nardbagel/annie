@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { directory } from './queries'
+import { directory, useLinkMember } from './queries'
+import type { ClubId } from '../shared/types'
 import type { Person, User } from '../shared/api'
 
 export type Profile = Omit<User, 'id'>
@@ -17,23 +18,42 @@ export function ProfileForm({ initial, onSave, onCancel, submitLabel = 'Save' }:
       <label className="mt-3 block text-sm font-medium">Phone
         <input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(303) 555-0101" className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal" />
       </label>
-      {initial && (
-        <ul className="mt-4 space-y-1 text-sm">
-          {directory.map((c) => (
-            <li key={c.id} className="flex justify-between gap-3">
-              <span className="text-stone-600">{c.name}</span>
-              <span className={initial.memberIds[c.id] ? 'text-stone-900' : 'text-stone-400'}>
-                {initial.memberIds[c.id] ? `member #${initial.memberIds[c.id]}` : 'linked when you first book'}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
       <div className="mt-5 flex gap-2">
         {onCancel && <button type="button" onClick={onCancel} className="flex-1 rounded-lg border border-stone-300 py-2">Cancel</button>}
         <button type="submit" className="flex-1 rounded-lg bg-stone-900 py-2 font-medium text-white">{submitLabel}</button>
       </div>
     </form>
+  )
+}
+
+function ClubLinkRow({ clubId, name, memberId }: { clubId: ClubId; name: string; memberId: string | undefined }) {
+  const [value, setValue] = useState('')
+  const link = useLinkMember()
+  return (
+    <li>
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0 truncate text-stone-600">{name}</span>
+        {memberId ? (
+          <span className="shrink-0 text-stone-900">member #{memberId}</span>
+        ) : (
+          <form className="flex shrink-0 gap-1" onSubmit={(e) => { e.preventDefault(); link.mutate({ clubId, memberId: value }) }}>
+            <input required value={value} onChange={(e) => setValue(e.target.value)} placeholder="member id" className="w-32 rounded-lg border border-stone-300 px-2 py-1 text-sm" />
+            <button type="submit" disabled={link.isPending} className="rounded-lg bg-emerald-600 px-2 py-1 text-sm font-medium text-white disabled:opacity-50">
+              {link.isPending ? 'Linking…' : 'Link'}
+            </button>
+          </form>
+        )}
+      </div>
+      {link.error && <p className="mt-1 text-xs text-red-600">{link.error.message}</p>}
+    </li>
+  )
+}
+
+function ClubLinks({ memberIds }: { memberIds: User['memberIds'] }) {
+  return (
+    <ul className="mt-4 space-y-2 border-t border-stone-200 pt-4 text-sm">
+      {directory.map((c) => <ClubLinkRow key={c.id} clubId={c.id} name={c.name} memberId={memberIds[c.id]} />)}
+    </ul>
   )
 }
 
@@ -49,6 +69,7 @@ export function ProfileMenu({ profile, onChange }: { profile: Profile | null; on
       {open && (
         <div className="absolute right-0 z-20 mt-2 w-96 rounded-xl border border-stone-200 bg-white p-4 shadow-xl">
           <ProfileForm initial={profile} submitLabel={profile ? 'Save' : 'Log in'} onCancel={() => setOpen(false)} onSave={(p) => { onChange(p); setOpen(false) }} />
+          {profile && <ClubLinks memberIds={profile.memberIds} />}
           {profile && (
             <button onClick={() => { onChange(null); setOpen(false) }} className="mt-3 w-full text-xs text-stone-500 hover:text-red-600">Log out</button>
           )}

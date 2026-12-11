@@ -77,6 +77,18 @@ export async function resolveMember(club: ClubAdapter, person: Booker, ask: AskI
   }
 }
 
+export type LinkRefusal = 'no-such-member' | 'different-person'
+export type LinkOutcome = { member: Member } | { refused: LinkRefusal }
+
+export async function linkMember(club: ClubAdapter, person: Person, memberId: string): Promise<LinkOutcome> {
+  const id = memberId.trim().replace(/^#/, '')
+  const member = await club.getMember(id)
+  if (!member) return { refused: 'no-such-member' }
+  const samePhone = member.phone === digits(person.phone)
+  const sameName = norm(person.name) === norm(`${member.firstName}${member.lastName}`)
+  return samePhone || sameName ? { member } : { refused: 'different-person' }
+}
+
 export function editDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
   for (let i = 1; i <= a.length; i++) {
