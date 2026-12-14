@@ -55,6 +55,64 @@ Set two variables on the service and attach a volume so that the database surviv
 
 Lint enforces those boundaries and a few ownership rules, such as one file for date math and one for React Query. `CLAUDE.md` lists each rule and the lint rule that enforces it. I use lint for this because a rule in a document gets broken and a failed build does not.
 
+## What the database holds
+
+The database is one SQLite file with four tables. `server/db.ts` creates them on start and is the only file that runs SQL.
+
+The clubs stay the source of truth for courts, reservation types, and open times. The app reads those live and stores none of them. It stores only what neither club can tell it.
+
+### `users`
+
+One row per person who has logged in. Neither club knows that its member and the other club's member are the same person, so this row is where that link lives.
+
+| Column | What it holds |
+| --- | --- |
+| `id` | Our own id for the person |
+| `name` | The name as last typed at login |
+| `phone` | Ten digits, unique. Login finds the user by this value. |
+| `member_ids` | A JSON object from club id to that club's member id, such as `{"northside":"mb_1a7r4v","riverside":"20010"}`. A club is added when the person first books there or links an id. |
+| `created_at` | When the row was created, in UTC |
+
+### `sessions`
+
+One row per login. The session cookie carries only a random token, and this table says which user the token belongs to. The frontend keeps nothing in browser storage, so this table is how a person stays logged in.
+
+| Column | What it holds |
+| --- | --- |
+| `token` | The random value in the `annie_session` cookie |
+| `user_id` | The user that the token logs in. Logging out deletes the row. |
+| `created_at` | When the session started, in UTC |
+
+### `bookings`
+
+One row per court booked through the app. The clubs cannot answer "what has this person booked". Northside lists bookings by day, not by member, and Riverside's schedule does not say who holds a reservation. So the app records each booking when the club accepts it.
+
+| Column | What it holds |
+| --- | --- |
+| `club_id`, `id` | The club and the club's own id for the booking. Together they are the key, and they are what a cancel sends back to the club. |
+| `user_id` | The user who made the booking |
+| `group_id` | One id per booking request. A request for two courts writes two rows with the same group, and a cancel acts on the whole group. |
+| `court_id`, `type_id` | The club's ids for the court and the reservation type |
+| `start`, `end` | UTC timestamps |
+| `member_id`, `member_name` | The club member the booking was made under, copied at booking time so that lists do not need a call to the club |
+| `phone` | The user's phone at booking time |
+| `status` | `confirmed` or `cancelled`. A cancelled booking keeps its row. |
+| `created_at` | When the row was created, in UTC |
+
+The table also breaks a tie. When a club has two records for the same name and phone, the app picks the one it booked under most recently.
+
+### `club_members`
+
+A copy of a club's member list, for a club with no member search. Today that is Riverside only. Northside has a search endpoint and has no rows here.
+
+| Column | What it holds |
+| --- | --- |
+| `club_id`, `id` | The club and the club's member id |
+| `first_name`, `last_name` | The name on the club's record |
+| `phone` | Digits only, indexed with `club_id`. Riverside stores phones as typed at the front desk, in six different formats, so the adapter strips them before saving. |
+| `email`, `birth_date` | Kept as the club sends them. Matching does not use them yet. |
+| `updated_at` | When the club last changed the record, in UTC. The newest value in the table is where the next sync starts. |
+
 ## Two clubs behind one interface
 
 The two APIs disagree on almost everything.
