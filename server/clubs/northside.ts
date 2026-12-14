@@ -1,15 +1,27 @@
 import { SlotTakenError, type ClubAdapter } from './adapter.ts'
 import { clubName } from '../../shared/api.ts'
 import { type Booking, type CourtBlock, type Member, type ReservationType, type Slot } from '../../shared/types.ts'
-import { HttpError, digits, request, zonedToUtc } from './util.ts'
-
-const TZ = 'America/Denver'
+import { HttpError, digits, request } from './util.ts'
 
 const BASE = 'https://club-a-production.up.railway.app'
 const api = <T>(path: string, init?: RequestInit) => request<T>(BASE, path, { ...init, headers: { Authorization: `Bearer ${process.env.CLUB_API_KEY}`, ...init?.headers } })
 
 interface RawMember { id: string; firstName: string; lastName: string; phone: string; email: string | null; birthDate: string | null }
 interface RawBooking { id: string; courtId: string; typeId: string; start: string; end: string; memberId: string; status: 'confirmed' | 'cancelled' }
+
+type Interval = [number, number]
+
+export const gapsWithin = (intervals: Interval[], [from, to]: Interval): Interval[] => {
+  const gaps: Interval[] = []
+  let cursor = from
+  for (const [a, b] of [...intervals].sort((x, y) => x[0] - y[0])) {
+    if (a > cursor) gaps.push([cursor, Math.min(a, to)])
+    cursor = Math.max(cursor, b)
+    if (cursor >= to) return gaps
+  }
+  if (cursor < to) gaps.push([cursor, to])
+  return gaps
+}
 
 const toMember = (m: RawMember): Member => ({ ...m, phone: digits(m.phone) })
 const toBooking = (b: RawBooking): Booking => ({ ...b, clubId: 'northside', start: new Date(b.start).toISOString(), end: new Date(b.end).toISOString() })
@@ -87,19 +99,12 @@ export const northside: ClubAdapter = {
     const blocks: CourtBlock[] = bookings
       .filter((b) => b.status === 'confirmed')
       .map((b) => ({ ...toBooking(b), kind: 'booking', bookingId: b.id, memberName: b.memberName }))
-    const open = zonedToUtc(date, '07:00', TZ).getTime()
-    const close = zonedToUtc(date, '22:00', TZ).getTime()
-    const step = 15 * 60000
-    for (const c of courts) {
-      const free = slots.filter((s) => s.courtId === c.id).map((s) => [Date.parse(s.start), Date.parse(s.end)])
-      const mine = blocks.filter((b) => b.courtId === c.id).map((b) => [Date.parse(b.start), Date.parse(b.end)])
-      let runStart: number | null = null
-      for (let t = open; t <= close; t += step) {
-        const taken = t < close && !free.some(([a, b]) => a <= t && t < b) && !mine.some(([a, b]) => a <= t && t < b)
-        if (taken && runStart === null) runStart = t
-        if (!taken && runStart !== null) {
-          blocks.push({ courtId: c.id, start: new Date(runStart).toISOString(), end: new Date(t).toISOString(), kind: 'unavailable' })
-          runStart = null
+    if (slots.length) {
+      const window: Interval = [Math.min(...slots.map((s) => Date.parse(s.start))), Math.max(...slots.map((s) => Date.parse(s.end)))]
+      for (const c of courts) {
+        const covered = [...slots, ...blocks].filter((x) => x.courtId === c.id).map((x): Interval => [Date.parse(x.start), Date.parse(x.end)])
+        for (const [a, b] of gapsWithin(covered, window)) {
+          blocks.push({ courtId: c.id, start: new Date(a).toISOString(), end: new Date(b).toISOString(), kind: 'unavailable' })
         }
       }
     }
