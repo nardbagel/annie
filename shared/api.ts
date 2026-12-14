@@ -49,7 +49,9 @@ export interface BookResult {
 
 export type BookResponse = { booked: BookResult } | { question: IdentityQuestion }
 
-export type ApiErrorCode = 'slot-in-past' | 'not-enough-courts' | 'unauthorized' | 'not-found' | 'bad-request' | 'internal'
+export interface LinkRequest { clubId: ClubId; memberId: string }
+
+export type ApiErrorCode = 'member-mismatch' | 'slot-in-past' | 'not-enough-courts' | 'unauthorized' | 'not-found' | 'bad-request' | 'internal'
 
 export function rankOptions(options: ClubOption[], flexibility: Record<string, number>): ClubOption[] {
   return [...options].sort((a, b) => flexibility[a.clubId] - flexibility[b.clubId] || b.candidates.length - a.candidates.length)

@@ -1,4 +1,4 @@
-import type { ApiErrorCode, BookRequest, BookResponse, BookingRecord, Person, User } from '../shared/api'
+import type { ApiErrorCode, BookRequest, BookResponse, BookingRecord, LinkRequest, Person, User } from '../shared/api'
 import type { ClubId, Court, CourtBlock, ReservationType, Slot } from '../shared/types'
 
 export class ApiError extends Error {
@@ -34,6 +34,7 @@ export const api = {
   login: (p: Person) => call<User>('POST', 'login', p),
   logout: () => call<null>('POST', 'logout'),
   updateMe: (u: Person) => call<User>('PUT', 'me', u),
+  linkMember: (r: LinkRequest) => call<User>('POST', 'me/links', r),
   myBookings: () => call<BookingRecord[][]>('GET', 'bookings/mine'),
   book: (r: BookRequest) => call<BookResponse>('POST', 'bookings', r),
   cancel: (groupId: string) => call<null>('POST', 'bookings/cancel', { groupId }),
