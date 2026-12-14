@@ -38,7 +38,9 @@ The database is one SQLite file at `data/annie.db`. Set `DB_PATH` to move it.
 
 The app deploys as one Node process. `npm run build` writes the frontend to `dist`, and `npm start` runs the backend, which serves both `/api` and the files in `dist`.
 
-On Railway, set two variables on the service and attach a volume so that the database survives a redeploy.
+On Railway, `railway.json` starts the backend with `node server/main.ts`. It also gives a deployment that is being replaced 10 seconds to finish the requests it has in flight, so a redeploy does not cut a booking off half way.
+
+Set two variables on the service and attach a volume so that the database survives a redeploy.
 
 | Variable | Value |
 | --- | --- |

@@ -200,3 +200,4 @@ const server = createServer(async (req, res) => {
 
 const port = Number(process.env.PORT ?? 8787)
 server.listen(port, () => console.log(`api listening on http://localhost:${port}`))
+process.on('SIGTERM', () => server.close(() => process.exit(0)))
