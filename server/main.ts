@@ -166,6 +166,7 @@ const routes: [method: string, pattern: RegExp, handler: Handler][] = [
   }],
 
   ['GET', /^\/api\/admin\/bookings$/, () => db.allBookings()],
+  ['GET', /^\/api\/admin\/members$/, () => db.usersWithBookings()],
   ['POST', /^\/api\/admin\/cancel$/, async (c) => {
     const { clubId, bookingId } = await body<{ clubId: string; bookingId: string }>(c.req)
     if (!isClub(clubId) || !db.findBooking(clubId, bookingId)) throw new Fail(404, 'not-found', 'We did not make that booking')

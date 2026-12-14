@@ -19,6 +19,8 @@ export interface BookingRecord extends Booking {
   groupId: string
 }
 
+export interface MemberBookings { user: User; bookings: BookingRecord[] }
+
 export type MatchHow = 'member-id' | 'name-and-phone' | 'confirmed' | 'created'
 
 export interface ClubOption { clubId: ClubId; candidates: Slot[] }

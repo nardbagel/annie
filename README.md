@@ -13,7 +13,7 @@ One place to book a tennis or pickleball court at Northside Racquet Club or Rive
 - Book two or more courts for the same time at one club.
 - Swap a booking that overlaps the new time. The app books the new time first and cancels the old booking only after that succeeds.
 
-Add `?admin` to the URL to see every court at both clubs for one day.
+Add `?admin` to the URL to see every court at both clubs for one day, and a list of everyone who has used the app with their club member ids and bookings.
 
 ## Run it
 

@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { BookingRecord, User } from '../shared/api.ts'
+import type { BookingRecord, MemberBookings, User } from '../shared/api.ts'
 import type { ClubId, Member } from '../shared/types.ts'
 
 const path = process.env.DB_PATH ?? 'data/annie.db'
@@ -151,6 +151,14 @@ export function groupFor(userId: number, groupId: string): BookingRecord[] {
 
 export function allBookings(): BookingRecord[] {
   return (db.prepare('SELECT * FROM bookings ORDER BY start').all() as unknown as BookingRow[]).map(toBooking)
+}
+
+export function usersWithBookings(): MemberBookings[] {
+  const users = (db.prepare('SELECT * FROM users ORDER BY id').all() as unknown as UserRow[]).map(toUser)
+  const rows = db.prepare('SELECT * FROM bookings ORDER BY start').all() as unknown as (BookingRow & { user_id: number })[]
+  const byUser = new Map<number, BookingRecord[]>(users.map((u) => [u.id, []]))
+  for (const r of rows) byUser.get(r.user_id)?.push(toBooking(r))
+  return users.map((user) => ({ user, bookings: byUser.get(user.id)! }))
 }
 
 export function findBooking(clubId: ClubId, id: string): BookingRecord | null {
