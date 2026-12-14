@@ -1,4 +1,5 @@
 import { SlotTakenError, type ClubAdapter } from './adapter.ts'
+import { membersByPhone, newestMemberChange, saveMembers } from '../db.ts'
 import { clubName } from '../../shared/api.ts'
 import { type Booking, type CourtBlock, type Court, type Member, type ReservationType, type Slot, type Sport } from '../../shared/types.ts'
 import { HttpError, digits, request, toZonedIso, zonedToUtc } from './util.ts'
@@ -19,7 +20,7 @@ function sportOf(a: RawActivity): Sport | null {
   return null
 }
 
-const toMember = (m: RawMember): Member => ({
+const toMember = (m: RawMember): Member & { updatedAt: string } => ({
   id: String(m.memberNumber), firstName: m.firstName, lastName: m.lastName,
   phone: digits(m.phone), email: m.email, birthDate: m.dateOfBirth,
   updatedAt: new Date(m.updatedAt).toISOString(),
@@ -31,17 +32,13 @@ const getFacility = () => (facility ??= api<RawFacility>('/facility'))
 let activities: Promise<RawActivity[]> | undefined
 const getActivities = () => (activities ??= api<{ activities: RawActivity[] }>('/activities').then((r) => r.activities))
 
-const members = new Map<string, Member>()
-let cursor: string | undefined
 async function syncMembers() {
+  const since = newestMemberChange('riverside')
   for (let page = 1; ; page++) {
     const qs = new URLSearchParams({ page: String(page), pageSize: '100' })
-    if (cursor) qs.set('updatedSince', cursor)
+    if (since) qs.set('updatedSince', since)
     const res = await api<{ members: RawMember[]; hasMore: boolean }>(`/members?${qs}`)
-    for (const m of res.members) {
-      members.set(String(m.memberNumber), toMember(m))
-      if (!cursor || m.updatedAt > cursor) cursor = m.updatedAt
-    }
+    saveMembers('riverside', res.members.map(toMember))
     if (!res.hasMore) break
   }
 }
@@ -115,9 +112,8 @@ export const riverside: ClubAdapter = {
 
   async findMembers({ phone, firstName, lastName }) {
     await syncMembers()
-    const p = digits(phone)
     const eq = (a: string, b?: string) => !b || a.trim().toLowerCase() === b.trim().toLowerCase()
-    return [...members.values()].filter((m) => m.phone === p && eq(m.firstName, firstName) && eq(m.lastName, lastName))
+    return membersByPhone('riverside', digits(phone)).filter((m) => eq(m.firstName, firstName) && eq(m.lastName, lastName))
   },
 
   async getMember(id) {
@@ -131,9 +127,7 @@ export const riverside: ClubAdapter = {
   },
 
   async createMember(m) {
-    const created = toMember(await api<RawMember>('/members', { method: 'POST', body: JSON.stringify(m) }))
-    members.set(created.id, created)
-    return created
+    return toMember(await api<RawMember>('/members', { method: 'POST', body: JSON.stringify(m) }))
   },
 
   async book(req) {
