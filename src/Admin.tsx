@@ -126,7 +126,7 @@ export function Admin({ date, onDate }: { date: string; onDate: (d: string) => v
         </section>
       ))}
       <p className="text-xs text-stone-500">
-        Green: bookings we made, with the member. Gray: other members' bookings (Riverside shows them but not who). Hatched: Northside won't sell that time and doesn't say why (closed or someone else's booking).
+        Green: bookings made here, with the member. Gray: other bookings that the club reports, without the member. Hatched: time between a club's first and last open slot of the day that it will not sell, with no reason given.
       </p>
     </div>
   )
