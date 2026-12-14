@@ -198,3 +198,15 @@ export function newestMemberChange(clubId: ClubId): string | undefined {
   const row = db.prepare('SELECT MAX(updated_at) AS newest FROM club_members WHERE club_id = ?').get(clubId) as { newest: string | null }
   return row.newest ?? undefined
 }
+
+export function deleteUser(id: number) {
+  db.exec('BEGIN')
+  try {
+    db.prepare('DELETE FROM bookings WHERE user_id = ?').run(id)
+    db.prepare('DELETE FROM users WHERE id = ?').run(id)
+    db.exec('COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}

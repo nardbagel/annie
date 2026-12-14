@@ -46,6 +46,7 @@ Set two variables on the service and attach a volume so that the database surviv
 | --- | --- |
 | `CLUB_API_KEY` | The key for the club APIs |
 | `DB_PATH` | A path on the volume, such as `/data/annie.db` |
+| `ADMIN_TOKEN` | Optional. A secret that allows `DELETE /api/admin/users/:id`, which removes a user and their booking history. Without it that route refuses every request. |
 
 ## How the code is laid out
 
@@ -209,7 +210,7 @@ A booking for several courts is all or nothing. If the club cannot supply every 
 ### What I did not build
 
 - **Automated tests.** `npm run race` is the only scripted proof. The merge, the matching order, and the fallback between clubs need tests with fake adapters.
-- **Proof of identity.** Anyone who knows a phone number can log in as that user. The admin routes have no login at all.
+- **Proof of identity.** Anyone who knows a phone number can log in as that user. The admin view and the routes it reads have no login. Only removing a user needs a secret.
 - **A lock around find-then-create.** Two first bookings for one new person at the same moment can create two Riverside members.
 - **Reconciliation.** If the process dies after a club accepts a booking and before our database records it, the booking exists at the club and not in the app. Nothing repairs that.
 - **Timeouts and retries** on calls to the clubs.

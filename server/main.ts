@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { NotEnoughCourtsError, SlotInPastError, bookAnywhere, cancelGroup, linkMember, type AskIdentity, type Booker, type IdentityAnswer as ServerAnswer, type IdentityQuestion as ServerQuestion, type LinkRefusal } from './booking.ts'
 import { clubById } from './clubs/index.ts'
@@ -67,6 +68,12 @@ async function body<T>(req: IncomingMessage): Promise<T> {
   try { return JSON.parse(text || '{}') } catch { throw new Fail(400, 'bad-request', 'Body must be JSON') }
 }
 
+const needAdmin = (ctx: Ctx) => {
+  const token = Buffer.from(process.env.ADMIN_TOKEN ?? '')
+  const given = Buffer.from(ctx.req.headers.authorization?.replace(/^Bearer /, '') ?? '')
+  if (!token.length || given.length !== token.length || !timingSafeEqual(given, token)) throw new Fail(401, 'unauthorized', 'Admin token required')
+}
+
 const need = (ctx: Ctx): User => {
   if (!ctx.user) throw new Fail(401, 'unauthorized', 'Log in first')
   return ctx.user
@@ -87,6 +94,8 @@ const param = (ctx: Ctx, name: string) => {
 const cleanPerson = (p: Partial<Person> | undefined): Person => {
   const name = p?.name?.trim(), phone = digits(p?.phone ?? '')
   if (!name) throw new Fail(400, 'bad-request', 'Enter your name')
+  if (name.length > 80) throw new Fail(400, 'bad-request', 'That name is too long')
+  if (!/^[\p{L}\p{M}' .-]+$/u.test(name)) throw new Fail(400, 'bad-request', 'Use only letters, spaces, hyphens and apostrophes in your name')
   if (phone.length !== 10) throw new Fail(400, 'bad-request', 'Enter a 10 digit US phone number')
   return { name, phone }
 }
@@ -204,6 +213,14 @@ const routes: [method: string, pattern: RegExp, handler: Handler][] = [
 
   ['GET', /^\/api\/admin\/bookings$/, () => db.allBookings()],
   ['GET', /^\/api\/admin\/members$/, () => db.usersWithBookings()],
+  ['DELETE', /^\/api\/admin\/users\/(\d+)$/, (c) => {
+    needAdmin(c)
+    const id = Number(c.params[0])
+    if (!db.usersWithBookings().some((m) => m.user.id === id)) throw new Fail(404, 'not-found', 'No such user')
+    if (db.upcomingGroups(id).length) throw new Fail(409, 'bad-request', 'Cancel their upcoming bookings first')
+    db.deleteUser(id)
+    return null
+  }],
   ['POST', /^\/api\/admin\/cancel$/, async (c) => {
     const { clubId, bookingId } = await body<{ clubId: string; bookingId: string }>(c.req)
     if (!isClub(clubId) || !db.findBooking(clubId, bookingId)) throw new Fail(404, 'not-found', 'We did not make that booking')
