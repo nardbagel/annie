@@ -3,11 +3,14 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
+    "start": "node --env-file-if-exists=.env server/main.ts",
     "dev": "npm run dev:api & npm run dev:web; wait",
     "dev:api": "node --watch --env-file-if-exists=.env server/main.ts",
     "dev:web": "vite",
-    "start:api": "node --env-file-if-exists=.env server/main.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",

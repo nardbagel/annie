@@ -3,6 +3,7 @@ import { NotEnoughCourtsError, SlotInPastError, bookAnywhere, cancelGroup, linkM
 import { clubById } from './clubs/index.ts'
 import { digits } from './clubs/util.ts'
 import * as db from './db.ts'
+import { sendStatic } from './static.ts'
 import type { ApiErrorCode, BookRequest, BookResponse, IdentityAnswer, IdentityQuestion, LinkRequest, Person, User } from '../shared/api.ts'
 import type { ClubId } from '../shared/types.ts'
 
@@ -185,6 +186,7 @@ const server = createServer(async (req, res) => {
       const m = req.method === method && url.pathname.match(pattern)
       if (m) return send(res, 200, await handler({ req, res, url, params: m.slice(1), token, user }))
     }
+    if (req.method === 'GET' && !url.pathname.startsWith('/api/') && await sendStatic(res, url.pathname)) return
     throw new Fail(404, 'not-found', `No route ${req.method} ${url.pathname}`)
   } catch (e) {
     if (e instanceof Fail) return send(res, e.status, { error: e.code, message: e.message })

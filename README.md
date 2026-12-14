@@ -2,7 +2,7 @@
 
 One place to book a tennis or pickleball court at Northside Racquet Club or Riverside Sports Center. A member picks a time. The app picks the club and the court.
 
-**Live app:** not deployed yet. Add the URL here.
+**Live app:** https://annie-production-2d14da85.up.railway.app/
 
 ## What a member can do
 
@@ -33,6 +33,17 @@ npm run dev
 | `npm run race` | Sends two bookings for one court at the same moment, at each club, and checks that exactly one wins. |
 
 The database is one SQLite file at `data/annie.db`. Set `DB_PATH` to move it.
+
+## Deploy it
+
+The app deploys as one Node process. `npm run build` writes the frontend to `dist`, and `npm start` runs the backend, which serves both `/api` and the files in `dist`.
+
+On Railway, set two variables on the service and attach a volume so that the database survives a redeploy.
+
+| Variable | Value |
+| --- | --- |
+| `CLUB_API_KEY` | The key for the club APIs |
+| `DB_PATH` | A path on the volume, such as `/data/annie.db` |
 
 ## How the code is laid out
 
