@@ -1,4 +1,4 @@
-import { clubName, useAdminCancel, useClubSchedules, useOurBookings } from './queries'
+import { clubName, directory, useAdminCancel, useAdminMembers, useClubSchedules, useOurBookings } from './queries'
 import { clock, dateOf, dayOf, minutesBetween, minutesOfDay, timeOf, useNow } from './time'
 
 const DAY_START = 7 * 60
@@ -12,6 +12,12 @@ export function Admin({ date, onDate }: { date: string; onDate: (d: string) => v
   const ourBookings = useOurBookings().data ?? []
   const now = useNow()
   const ours = new Map(ourBookings.map((b) => [`${b.clubId}:${b.id}`, b]))
+
+  const members = (useAdminMembers().data ?? []).map(({ user, bookings }) => ({
+    user,
+    upcoming: bookings.filter((b) => b.status === 'confirmed' && Date.parse(b.end) > now),
+    others: bookings.filter((b) => b.status !== 'confirmed' || Date.parse(b.end) <= now).length,
+  })).sort((a, b) => Number(b.upcoming.length > 0) - Number(a.upcoming.length > 0) || a.user.name.localeCompare(b.user.name))
 
   const hours: number[] = []
   for (let t = DAY_START; t < DAY_END; t += 60) hours.push(t)
@@ -38,6 +44,44 @@ export function Admin({ date, onDate }: { date: string; onDate: (d: string) => v
                 </button>
               </li>
             ))}
+          </ul>
+        )}
+      </section>
+      <section className="rounded-xl border border-stone-200 bg-white shadow-sm">
+        <h2 className="border-b border-stone-200 px-4 py-3 font-semibold">Members <span className="font-normal text-stone-400">({members.length})</span></h2>
+        {members.length === 0 ? <p className="p-4 text-sm text-stone-500">Nobody has logged in yet.</p> : (
+          <ul className="divide-y divide-stone-100 text-sm">
+            {members.map(({ user, upcoming: mine, others }) => {
+              const links = directory.filter((c) => user.memberIds[c.id])
+              return (
+                <li key={user.id} className="py-2">
+                  <div className="flex items-baseline gap-3 px-4">
+                    <span className="font-medium">{user.name}</span>
+                    <span className="text-stone-500">{user.phone}</span>
+                    <span className="ml-auto">
+                      {links.length === 0
+                        ? <span className="text-stone-400">no club link yet</span>
+                        : links.map((c) => `${c.name.split(' ')[0]} #${user.memberIds[c.id]}`).join(' · ')}
+                    </span>
+                  </div>
+                  {mine.length === 0 ? <p className="px-4 text-stone-400">No upcoming bookings</p> : (
+                    <ul>
+                      {mine.map((b) => (
+                        <li key={`${b.clubId}:${b.id}`}>
+                          <button onClick={() => onDate(dateOf(b.start))}
+                            className={`flex w-full items-center gap-4 px-4 py-1 text-left hover:bg-stone-50 ${dateOf(b.start) === date ? 'bg-emerald-50' : ''}`}>
+                            <span className="w-28 text-stone-500">{dayOf(b.start)}</span>
+                            <span className="w-20">{timeOf(b.start)}</span>
+                            <span className="text-stone-500">{clubName(b.clubId)} · {b.courtId}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {others > 0 && <p className="px-4 text-xs text-stone-400">{others} past or cancelled</p>}
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>

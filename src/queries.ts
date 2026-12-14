@@ -22,6 +22,7 @@ export const q = {
   me: () => queryOptions({ queryKey: ['me'], queryFn: api.me, staleTime: Infinity }),
   ourBookings: () => queryOptions({ queryKey: ['our-bookings'], queryFn: api.allBookings }),
   myBookings: () => queryOptions({ queryKey: ['my-bookings'], queryFn: api.myBookings }),
+  adminMembers: () => queryOptions({ queryKey: ['admin-members'], queryFn: api.adminMembers }),
 }
 
 export interface Week {
@@ -78,13 +79,17 @@ export function useOurBookings() {
   return useQuery(q.ourBookings())
 }
 
+export function useAdminMembers() {
+  return useQuery(q.adminMembers())
+}
+
 export function useMyBookings(enabled: boolean) {
   return useQuery({ ...q.myBookings(), enabled })
 }
 
 function useInvalidateBookings() {
   const qc = useQueryClient()
-  return () => Promise.all(['availability', 'schedule', 'my-bookings', 'our-bookings', 'me'].map((key) => qc.invalidateQueries({ queryKey: [key] })))
+  return () => Promise.all(['availability', 'schedule', 'my-bookings', 'our-bookings', 'admin-members', 'me'].map((key) => qc.invalidateQueries({ queryKey: [key] })))
 }
 
 export function useAccount() {
