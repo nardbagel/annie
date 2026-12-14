@@ -103,7 +103,9 @@ export function editDistance(a: string, b: string): number {
   return prev[b.length]
 }
 
-type ClubBooked = Omit<BookResult, 'clubId' | 'skipped'>
+export interface Booked extends Omit<BookResult, 'member'> { member: Member }
+
+type ClubBooked = Omit<Booked, 'clubId' | 'skipped'>
 
 export class NotEnoughCourtsError extends Error {}
 
@@ -150,7 +152,7 @@ async function knownAt(club: ClubAdapter, person: Booker): Promise<Known | null>
   }
 }
 
-export async function bookAnywhere(options: ClubOption[], count: number, person: Booker, ask: AskIdentity): Promise<BookResult> {
+export async function bookAnywhere(options: ClubOption[], count: number, person: Booker, ask: AskIdentity): Promise<Booked> {
   if (options.some((o) => o.candidates.some((c) => Date.parse(c.start) <= Date.now()))) {
     throw new SlotInPastError('That time has already started')
   }

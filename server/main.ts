@@ -5,8 +5,8 @@ import { openTimes, optionsFor } from './openings.ts'
 import { digits } from './clubs/util.ts'
 import * as db from './db.ts'
 import { sendStatic } from './static.ts'
-import type { ApiErrorCode, BookRequest, BookResponse, IdentityAnswer, IdentityQuestion, LinkRequest, Person, User } from '../shared/api.ts'
-import type { ClubId, Sport } from '../shared/types.ts'
+import type { ApiErrorCode, BookRequest, BookResponse, IdentityAnswer, IdentityQuestion, LinkRequest, MemberName, Person, User } from '../shared/api.ts'
+import type { ClubId, Member, Sport } from '../shared/types.ts'
 
 class Fail extends Error {
   readonly status: number
@@ -18,11 +18,15 @@ class Fail extends Error {
   }
 }
 
+const nameOf = (m: Member): MemberName => ({ id: m.id, firstName: m.firstName, lastName: m.lastName })
+
+const memberMismatch = () => new Fail(409, 'member-mismatch', 'That member id is registered under a different name and phone number')
+
 class NeedsAnswer extends Error {
   readonly question: IdentityQuestion
   constructor(q: ServerQuestion) {
     super('needs identity answer')
-    this.question = { clubId: q.club.id, tried: { name: q.tried.name, phone: q.tried.phone }, candidates: q.candidates, close: q.close }
+    this.question = { clubId: q.club.id, tried: { name: q.tried.name, phone: q.tried.phone }, candidates: q.candidates.map(nameOf), close: q.close.map(nameOf) }
   }
 }
 
@@ -93,8 +97,8 @@ function askFrom(answers: BookRequest['answers'] = {}): AskIdentity {
     if (!a || used.has(q.club.id)) throw new NeedsAnswer(q)
     used.add(q.club.id)
     if ('use' in a) {
-      const m = q.candidates.find((c) => c.id === a.use) ?? await q.club.getMember(a.use)
-      if (!m) throw new NeedsAnswer(q)
+      const m = q.candidates.find((c) => c.id === a.use)
+      if (!m) throw memberMismatch()
       return { use: m } satisfies ServerAnswer
     }
     if ('create' in a) return { create: cleanPerson(a.create) }
@@ -125,7 +129,7 @@ async function book(ctx: Ctx): Promise<BookResponse> {
     db.recordBookings(user.id, booked.bookings)
     db.setMemberId(user.id, booked.clubId, booked.member.id)
     for (const g of replace) await cancelGroup(g[0].clubId, g.map((b) => b.id))
-    return { booked }
+    return { booked: { ...booked, member: nameOf(booked.member) } }
   } catch (e) {
     if (e instanceof NeedsAnswer) return { question: e.question }
     if (e instanceof SlotInPastError) throw new Fail(409, 'slot-in-past', e.message)
@@ -136,7 +140,7 @@ async function book(ctx: Ctx): Promise<BookResponse> {
 
 const refusals: Record<LinkRefusal, (clubName: string, memberId: string) => Fail> = {
   'no-such-member': (clubName, memberId) => new Fail(404, 'not-found', `No member ${memberId} at ${clubName}`),
-  'different-person': () => new Fail(409, 'member-mismatch', 'That member id is registered under a different name and phone number'),
+  'different-person': memberMismatch,
 }
 
 async function link(ctx: Ctx): Promise<User> {
