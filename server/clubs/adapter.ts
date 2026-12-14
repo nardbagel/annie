@@ -14,4 +14,5 @@ export interface ClubAdapter {
   book(req: BookingRequest): Promise<Booking>
   cancel(bookingId: string): Promise<void>
   getSchedule(date: string): Promise<CourtBlock[]>
+  timeZone(): Promise<string>
 }

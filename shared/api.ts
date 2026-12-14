@@ -21,13 +21,15 @@ export interface BookingRecord extends Booking {
 
 export interface MemberBookings { user: User; bookings: BookingRecord[] }
 
+export type MemberName = Pick<Member, 'id' | 'firstName' | 'lastName'>
+
 export type MatchHow = 'member-id' | 'name-and-phone' | 'confirmed' | 'created'
 
 export interface IdentityQuestion {
   clubId: ClubId
   tried: Person
-  candidates: Member[]
-  close: Member[]
+  candidates: MemberName[]
+  close: MemberName[]
 }
 export type IdentityAnswer = { use: string } | { create: Person } | { retry: Person }
 
@@ -47,7 +49,7 @@ export interface BookRequest {
 
 export interface BookResult {
   bookings: BookingRecord[]
-  member: Member
+  member: MemberName
   how: MatchHow
   retried: number
   clubId: ClubId

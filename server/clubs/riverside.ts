@@ -56,6 +56,10 @@ export const riverside: ClubAdapter = {
   id: 'riverside',
   name: clubName('riverside'),
 
+  async timeZone() {
+    return (await getFacility()).timezone
+  },
+
   async listReservationTypes() {
     const acts = await getActivities()
     return acts.flatMap((a): ReservationType[] => {
