@@ -1,4 +1,4 @@
-import type { Booking, ClubId, Member, Slot } from './types.ts'
+import type { Booking, ClubId, Member, Sport } from './types.ts'
 
 export const directory: { id: ClubId; name: string }[] = [
   { id: 'northside', name: 'Northside Racquet Club' },
@@ -23,8 +23,6 @@ export interface MemberBookings { user: User; bookings: BookingRecord[] }
 
 export type MatchHow = 'member-id' | 'name-and-phone' | 'confirmed' | 'created'
 
-export interface ClubOption { clubId: ClubId; candidates: Slot[] }
-
 export interface IdentityQuestion {
   clubId: ClubId
   tried: Person
@@ -33,9 +31,16 @@ export interface IdentityQuestion {
 }
 export type IdentityAnswer = { use: string } | { create: Person } | { retry: Person }
 
+export interface OpenTime { date: string; start: string; minutes: number; clubs: ClubId[] }
+export interface OpenTimes { times: OpenTime[]; lengths: number[]; maxCourts: number; down: ClubId[] }
+
 export interface BookRequest {
-  options: ClubOption[]
+  date: string
+  start: string
+  minutes: number
+  sport: Sport
   courts: number
+  clubs?: ClubId[]
   replaceGroupIds?: string[]
   answers?: Partial<Record<ClubId, IdentityAnswer>>
 }
@@ -54,7 +59,3 @@ export type BookResponse = { booked: BookResult } | { question: IdentityQuestion
 export interface LinkRequest { clubId: ClubId; memberId: string }
 
 export type ApiErrorCode = 'member-mismatch' | 'slot-in-past' | 'not-enough-courts' | 'unauthorized' | 'not-found' | 'bad-request' | 'internal'
-
-export function rankOptions(options: ClubOption[], flexibility: Record<string, number>): ClubOption[] {
-  return [...options].sort((a, b) => flexibility[a.clubId] - flexibility[b.clubId] || b.candidates.length - a.candidates.length)
-}

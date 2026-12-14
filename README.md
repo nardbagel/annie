@@ -136,7 +136,7 @@ Reservation types and their lengths come from each club's API. The length picker
 
 Two slots are the same time when their start and their length match. The calendar shows one cell for that time. Behind the cell is a list of clubs, and for each club the courts that are free.
 
-This merge runs in the browser today, in `src/slots.ts`, from one availability request per club, day, and reservation type. That is the wrong place for it. See [What I would change at 50 clubs](#what-i-would-change-at-50-clubs).
+The merge runs in the backend, in `server/openings.ts`. One request returns the merged times for the week. A club that fails to answer is left out, and the calendar names it to the member.
 
 ### How the app picks a club
 
@@ -148,7 +148,7 @@ When more than one club has the time, the backend picks the club by how well it 
 
 A member is never asked to join a second club when a club they already belong to has the time.
 
-Inside one tier, the clubs keep the order the browser ranked them in.
+Inside one tier, the clubs keep the order the backend ranked them in. The backend ranks them from fresh data at booking time.
 
 1. The club whose courts serve fewer sports goes first. A Northside tennis court can only ever be a tennis court. A Riverside court could have been pickleball for someone else, so the app keeps it free when it can.
 2. If that ties, the club with more free courts at that time goes first.
@@ -212,14 +212,13 @@ A booking for several courts is all or nothing. If the club cannot supply every 
 - **Proof of identity.** Anyone who knows a phone number can log in as that user. The admin routes have no login at all.
 - **A lock around find-then-create.** Two first bookings for one new person at the same moment can create two Riverside members.
 - **Reconciliation.** If the process dies after a club accepts a booking and before our database records it, the booking exists at the club and not in the app. Nothing repairs that.
-- **Graceful loss of one club.** If one club's API is down, the calendar shows an error and no times, not the other club's times.
 - **Timeouts and retries** on calls to the clubs.
+- **A few constants that the clubs should supply.** The calendar draws 7 am to 10 pm on a 15 minute grid. Every time shows in `America/Denver`. The sports are tennis and pickleball. Today's data fits all of these, and none of them is read from a club.
 - **Removed members.** The changed-since feed cannot report a member that the club removed, so a removed member stays in the table. A stored link to that member is still caught, because the backend reads the member from the club at every booking.
 
 ### What I would change at 50 clubs
 
-- **Merge and pick on the server.** One availability endpoint returns merged times with an opaque id for each. The browser never sees a club, and the backend chooses from fresh data at booking time instead of trusting the list the browser sent.
-- **Stop asking every club on every page view.** Keep a short-lived availability cache per club and day, and refresh it in the background.
+- **Stop asking every club on every page view.** The backend reads each club on every request today. Keep a short-lived availability cache per club and day, and refresh it in the background.
 - **Make clubs data, not types.** `ClubId` is a union of two strings today. It becomes a table of clubs, each with a vendor adapter and its settings.
 - **A real member index.** The table exists now for Riverside. At 50 clubs every club syncs into it on a schedule instead of on demand, and matching runs against the table alone.
 - **Isolate failures.** A timeout and a circuit breaker per club, so one slow vendor costs one club's times and nothing else.

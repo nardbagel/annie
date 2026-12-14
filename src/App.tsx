@@ -1,15 +1,14 @@
 import { useMemo, useState } from 'react'
-import type { Person } from '../shared/api'
+import type { OpenTime, Person } from '../shared/api'
 import { Select, control } from './controls'
 import type { ClubId, Sport } from '../shared/types'
 import { ClubFilter } from './ClubFilter'
 import { MyBookings } from './MyBookings'
-import { directory, useAccount, useMe, useMyBookings, useWeek } from './queries'
+import { clubName, directory, useAccount, useMe, useMyBookings, useWeek } from './queries'
 import { ProfileMenu } from './ProfileMenu'
 import { Admin } from './Admin'
 import { BookingModal } from './BookingModal'
 import { WeekCalendar } from './WeekCalendar'
-import { mergeSlots, type MergedSlot } from './slots'
 import { addDays, today } from './time'
 
 const isAdmin = new URLSearchParams(location.search).has('admin')
@@ -19,7 +18,7 @@ export default function App() {
   const [sport, setSport] = useState<Sport>('tennis')
   const [courts, setCourts] = useState(1)
   const [length, setLength] = useState<number>()
-  const [picked, setPicked] = useState<MergedSlot[]>()
+  const [picked, setPicked] = useState<OpenTime[]>()
   const [selectedClubs, setSelectedClubs] = useState<ClubId[]>(directory.map((c) => c.id))
   const [showMine, setShowMine] = useState(false)
   const { data: me } = useMe()
@@ -33,20 +32,14 @@ export default function App() {
 
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart])
 
-  const { week, loading, error } = useWeek(dates, sport, selectedClubs)
+  const { week, loading, error } = useWeek(dates, sport, selectedClubs, courts)
   const { data: mine } = useMyBookings(!!me)
-
   const maxCourts = week?.maxCourts ?? 1
   const effCourts = Math.min(courts, maxCourts)
-  const lengths = useMemo(
-    () => [...new Set([...(week?.types.values() ?? [])].map((t) => t.durationMinutes))].sort((a, b) => a - b).map((min) => ({ min })),
-    [week],
-  )
-  const effLength = lengths.some((l) => l.min === length) ? length! : lengths[0]?.min
-  const merged = useMemo(() => {
-    const all = week ? mergeSlots(week.days, week.types, effCourts) : []
-    return all.filter((s) => s.minutes === effLength)
-  }, [week, effCourts, effLength])
+
+  const lengths = week?.lengths ?? []
+  const effLength = length !== undefined && lengths.includes(length) ? length : lengths[0]
+  const shown = useMemo(() => week?.times.filter((s) => s.minutes === effLength) ?? [], [week, effLength])
   const canGoBack = weekStart > today()
   const upcoming = mine?.length ?? 0
 
@@ -90,8 +83,8 @@ export default function App() {
               </div>
               {lengths.length > 0 && (
                 <Select disabled={lengths.length === 1} value={effLength} onChange={(e) => setLength(Number(e.target.value))}>
-                  {lengths.map((l) => (
-                    <option key={l.min} value={l.min}>{l.min} min</option>
+                  {lengths.map((min) => (
+                    <option key={min} value={min}>{min} min</option>
                   ))}
                 </Select>
               )}
@@ -112,15 +105,18 @@ export default function App() {
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-emerald-400" /> click to book</span>
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-stone-100" /> unavailable</span>
           </div>
+          {week?.down.map((id) => (
+            <p key={id} className="mt-2 text-sm text-amber-700">{clubName(id)} is not responding. Showing the other clubs.</p>
+          ))}
           {error && <p className="mt-4 text-red-600">{String(error)}</p>}
           <div className={`mt-4 transition-opacity ${loading ? 'opacity-50' : ''}`}>
-            <WeekCalendar dates={dates} slots={merged} onPick={setPicked} />
+            <WeekCalendar dates={dates} slots={shown} onPick={setPicked} />
           </div>
         </>
       )}
 
-      {picked && week && (
-        <BookingModal slots={picked} courts={effCourts} flexibility={week.flexibility} profile={profile} onLogin={saveProfile}
+      {picked && (
+        <BookingModal slots={picked} courts={effCourts} sport={sport} clubs={selectedClubs} profile={profile} onLogin={saveProfile}
           onClose={() => setPicked(undefined)} />
       )}
       {showMine && profile && <MyBookings onClose={() => setShowMine(false)} />}

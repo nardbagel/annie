@@ -27,10 +27,10 @@ const toMember = (m: RawMember): Member & { updatedAt: string } => ({
 })
 
 let facility: Promise<RawFacility> | undefined
-const getFacility = () => (facility ??= api<RawFacility>('/facility'))
+const getFacility = () => (facility ??= api<RawFacility>('/facility').catch((e) => { facility = undefined; throw e }))
 
 let activities: Promise<RawActivity[]> | undefined
-const getActivities = () => (activities ??= api<{ activities: RawActivity[] }>('/activities').then((r) => r.activities))
+const getActivities = () => (activities ??= api<{ activities: RawActivity[] }>('/activities').then((r) => r.activities, (e) => { activities = undefined; throw e }))
 
 async function syncMembers() {
   const since = newestMemberChange('riverside')

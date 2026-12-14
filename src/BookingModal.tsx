@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { ProfileForm, type Profile } from './ProfileMenu'
-import type { BookResult, BookingRecord, ClubOption, IdentityAnswer, IdentityQuestion, Person } from '../shared/api'
-import type { ClubId } from '../shared/types'
-import type { MergedSlot } from './slots'
-import { ApiError, clubName, rankOptions, useBook, useMyBookings } from './queries'
+import type { BookResult, BookingRecord, IdentityAnswer, IdentityQuestion, OpenTime, Person } from '../shared/api'
+import type { ClubId, Sport } from '../shared/types'
+import { ApiError, clubName, useBook, useMyBookings } from './queries'
 import { addMinutes, dayOf, timeOf } from './time'
 
 const HOW = {
@@ -13,8 +12,8 @@ const HOW = {
   created: "You're new to this club, so we created a membership",
 } as const
 
-export function BookingModal({ slots, courts, flexibility, profile, onLogin, onClose }: {
-  slots: MergedSlot[]; courts: number; flexibility: Record<string, number>
+export function BookingModal({ slots, courts, sport, clubs, profile, onLogin, onClose }: {
+  slots: OpenTime[]; courts: number; sport: Sport; clubs: ClubId[]
   profile: Profile | null; onLogin: (p: Person) => Promise<unknown>
   onClose: () => void
 }) {
@@ -39,21 +38,23 @@ export function BookingModal({ slots, courts, flexibility, profile, onLogin, onC
   const slotEnd = Date.parse(addMinutes(slot.start, slot.minutes))
   const overlapping = mine.filter((g) => Date.parse(g[0].start) < slotEnd && slotStart < Date.parse(g[0].end))
 
-  const send = (options: ClubOption[], replace: BookingRecord[][] | undefined, given: typeof answers) =>
-    bookMut.mutate({ options, courts, replaceGroupIds: replace?.map((g) => g[0].groupId), answers: given })
+  const send = (replace: BookingRecord[][] | undefined, given: typeof answers) => bookMut.mutate({
+    date: slot.date, start: slot.start, minutes: slot.minutes, sport, courts, clubs,
+    replaceGroupIds: replace?.map((g) => g[0].groupId), answers: given,
+  })
 
   const book = (replace?: BookingRecord[][]) => {
     if (overlapping.length && !replace) return setConflict(overlapping)
     setConflict(undefined)
     setReplacing(replace)
     setAnswers({})
-    send(rankOptions(slot.options, flexibility), replace, {})
+    send(replace, {})
   }
 
   const answer = (clubId: ClubId, a: IdentityAnswer) => {
     const next = { ...answers, [clubId]: a }
     setAnswers(next)
-    send(bookMut.variables!.options, replacing, next)
+    send(replacing, next)
   }
 
   return (
@@ -107,7 +108,7 @@ export function BookingModal({ slots, courts, flexibility, profile, onLogin, onC
               <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-medium text-emerald-900">{slot.minutes} min</span>
               <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">{courts > 1 ? `${courts} courts` : '1 court'}</span>
               <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">
-                {slot.options.length === 1 ? clubName(slot.options[0].clubId) : "we'll pick the club"}
+                {slot.clubs.length === 1 ? clubName(slot.clubs[0]) : "we'll pick the club"}
               </span>
             </div>
 

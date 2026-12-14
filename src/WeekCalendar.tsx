@@ -1,15 +1,15 @@
-import type { MergedSlot } from './slots'
+import type { OpenTime } from '../shared/api'
 import { clock, dateOf, dayLabel, minutesOfDay, useNow } from './time'
 
 const STEP = 15
 const DAY_START = 7 * 60
 const DAY_END = 22 * 60
 
-export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots: MergedSlot[]; onPick: (s: MergedSlot[]) => void }) {
+export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots: OpenTime[]; onPick: (s: OpenTime[]) => void }) {
   const rows: number[] = []
   for (let t = DAY_START; t < DAY_END; t += STEP) rows.push(t)
 
-  const starts = new Map<string, MergedSlot[]>()
+  const starts = new Map<string, OpenTime[]>()
   for (const s of slots) {
     const t = minutesOfDay(s.start)
     const k = `${s.date}|${t}`
