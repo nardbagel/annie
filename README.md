@@ -80,12 +80,20 @@ This merge runs in the browser today, in `src/slots.ts`, from one availability r
 
 ### How the app picks a club
 
-When more than one club has the time, the app ranks them.
+When more than one club has the time, the backend picks the club by how well it already knows the member.
+
+1. A club where the member has a stored member id that the club still recognizes goes first.
+2. Next comes a club that matches the member by phone and exact name.
+3. Last comes a club where the member is unknown. That club asks the identity question and may create a member.
+
+A member is never asked to join a second club when a club they already belong to has the time.
+
+Inside one tier, the clubs keep the order the browser ranked them in.
 
 1. The club whose courts serve fewer sports goes first. A Northside tennis court can only ever be a tennis court. A Riverside court could have been pickleball for someone else, so the app keeps it free when it can.
 2. If that ties, the club with more free courts at that time goes first.
 
-The backend then tries the clubs in that order, and it books at the first club that already recognizes the member. It asks an identity question only when no club recognizes them. A member is never asked to join a second club when the club they already belong to has the time.
+The backend books at the first club in that order that still has enough courts.
 
 ## Knowing who someone is
 
