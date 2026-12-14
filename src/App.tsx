@@ -110,7 +110,6 @@ export default function App() {
         <>
           <div className="mt-4 flex gap-4 text-xs text-stone-600">
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-emerald-400" /> click to book</span>
-            <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-emerald-100" /> open</span>
             <span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-stone-100" /> unavailable</span>
           </div>
           {error && <p className="mt-4 text-red-600">{String(error)}</p>}
