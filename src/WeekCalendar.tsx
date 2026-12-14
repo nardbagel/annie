@@ -22,11 +22,11 @@ export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots:
   return (
     <section className="overflow-x-auto rounded-xl border border-stone-200 bg-white shadow-sm">
       <div className="grid min-w-[44rem] text-xs" style={{ gridTemplateColumns: `3.5rem repeat(${dates.length}, minmax(0,1fr))` }}>
-        <div className="sticky top-0 z-[1] bg-white" />
+        <div className="sticky left-0 top-0 z-[3] bg-white" />
         {dates.map((d) => {
           const { dow, dom } = dayLabel(d)
           return (
-            <div key={d} className="sticky top-0 z-[1] border-b border-stone-200 bg-white py-2 text-center">
+            <div key={d} className="sticky top-0 z-[2] border-b border-stone-200 bg-white py-2 text-center">
               <div className="text-stone-500">{dow}</div>
               <div className={`mx-auto mt-0.5 flex size-7 items-center justify-center rounded-full text-sm font-semibold ${d === todayStr ? 'bg-stone-900 text-white' : ''}`}>{dom}</div>
             </div>
@@ -36,7 +36,7 @@ export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots:
           const onHour = t % 60 === 0
           return (
             <div key={t} className="contents">
-              <div className={`pr-2 text-right text-[10px] leading-4 text-stone-400 ${onHour ? 'border-t border-stone-200' : ''}`}>{onHour ? clock(t) : ''}</div>
+              <div className={`sticky left-0 z-[2] bg-white pr-2 text-right text-[10px] leading-4 text-stone-400 ${onHour ? 'border-t border-stone-200' : ''}`}>{onHour ? clock(t) : ''}</div>
               {dates.map((d) => {
                 const here = starts.get(`${d}|${t}`)?.filter((s) => Date.parse(s.start) > now)
                 const past = d < todayStr || (d === todayStr && t + STEP <= nowMin)
