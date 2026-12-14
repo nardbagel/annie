@@ -10,12 +10,10 @@ export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots:
   for (let t = DAY_START; t < DAY_END; t += STEP) rows.push(t)
 
   const starts = new Map<string, MergedSlot[]>()
-  const covered = new Set<string>()
   for (const s of slots) {
     const t = minutesOfDay(s.start)
     const k = `${s.date}|${t}`
     starts.set(k, [...(starts.get(k) ?? []), s].sort((a, b) => a.minutes - b.minutes))
-    for (let x = t; x < t + s.minutes; x += STEP) covered.add(`${s.date}|${x}`)
   }
   const now = useNow()
   const todayStr = dateOf(now)
@@ -50,7 +48,7 @@ export function WeekCalendar({ dates, slots, onPick }: { dates: string[]; slots:
                     {clock(t)}
                   </button>
                 ) : (
-                  <div className={`${cls} ${past ? 'bg-stone-50' : covered.has(`${d}|${t}`) ? 'bg-emerald-100' : 'bg-stone-100'}`} />
+                  <div className={`${cls} ${past ? 'bg-stone-50' : 'bg-stone-100'}`} />
                 )
                 return (
                   <div key={d} className="relative">
