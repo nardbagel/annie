@@ -1,11 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { NotEnoughCourtsError, SlotInPastError, bookAnywhere, cancelGroup, linkMember, type AskIdentity, type Booker, type IdentityAnswer as ServerAnswer, type IdentityQuestion as ServerQuestion, type LinkRefusal } from './booking.ts'
 import { clubById } from './clubs/index.ts'
+import { openTimes, optionsFor } from './openings.ts'
 import { digits } from './clubs/util.ts'
 import * as db from './db.ts'
 import { sendStatic } from './static.ts'
 import type { ApiErrorCode, BookRequest, BookResponse, IdentityAnswer, IdentityQuestion, LinkRequest, Person, User } from '../shared/api.ts'
-import type { ClubId } from '../shared/types.ts'
+import type { ClubId, Sport } from '../shared/types.ts'
 
 class Fail extends Error {
   readonly status: number
@@ -30,6 +31,27 @@ type Handler = (ctx: Ctx) => unknown
 
 const SESSION = 'annie_session'
 const isClub = (s: string): s is ClubId => s in clubById
+const isSport = (s: unknown): s is Sport => s === 'tennis' || s === 'pickleball'
+const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s))
+const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1
+
+const clubList = (ids: unknown): ClubId[] => {
+  if (ids === undefined) return Object.keys(clubById) as ClubId[]
+  if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === 'string' && isClub(id))) throw new Fail(400, 'bad-request', 'Unknown club')
+  return [...new Set(ids)]
+}
+
+function availability(ctx: Ctx) {
+  const dates = param(ctx, 'dates').split(',')
+  if (dates.length > 14 || !dates.every(isDate)) throw new Fail(400, 'bad-request', 'dates must be 1 to 14 YYYY-MM-DD dates')
+  const sport = ctx.url.searchParams.get('sport')
+  if (!isSport(sport)) throw new Fail(400, 'bad-request', 'Unknown sport')
+  const courtsParam = ctx.url.searchParams.get('courts')
+  const courts = courtsParam === null ? 1 : Number(courtsParam)
+  if (!isCount(courts)) throw new Fail(400, 'bad-request', 'courts must be a whole number of at least 1')
+  const clubsParam = ctx.url.searchParams.get('clubs')
+  return openTimes(dates, sport, clubList(clubsParam === null ? undefined : clubsParam.split(',')), courts)
+}
 
 const cookie = (req: IncomingMessage, name: string) =>
   req.headers.cookie?.split(';').map((c) => c.trim().split('=')).find(([k]) => k === name)?.[1]
@@ -83,7 +105,13 @@ function askFrom(answers: BookRequest['answers'] = {}): AskIdentity {
 async function book(ctx: Ctx): Promise<BookResponse> {
   const user = need(ctx)
   const r = await body<BookRequest>(ctx.req)
-  if (!Array.isArray(r.options) || !r.options.length || !(r.courts >= 1)) throw new Fail(400, 'bad-request', 'options and courts are required')
+  if (!isDate(r.date) || typeof r.start !== 'string' || Number.isNaN(Date.parse(r.start)) || !isCount(r.minutes) || !isSport(r.sport) || !isCount(r.courts)) {
+    throw new Fail(400, 'bad-request', 'date, start, minutes, sport and courts are required')
+  }
+  const clubs = clubList(r.clubs)
+  if (Date.parse(r.start) <= Date.now()) throw new Fail(409, 'slot-in-past', 'That time has already started')
+  const options = await optionsFor(r.date, r.start, r.minutes, r.sport, clubs, r.courts)
+  if (!options.length) throw new Fail(409, 'not-enough-courts', 'No courts left')
   const replace = (r.replaceGroupIds ?? []).map((g) => db.groupFor(user.id, g)).filter((g) => g.length)
   try {
     const booker: Booker = {
@@ -93,7 +121,7 @@ async function book(ctx: Ctx): Promise<BookResponse> {
       link: (clubId, memberId) => db.setMemberId(user.id, clubId, memberId),
       unlink: (clubId) => db.clearMemberId(user.id, clubId),
     }
-    const booked = await bookAnywhere(r.options, r.courts, booker, askFrom(r.answers))
+    const booked = await bookAnywhere(options, r.courts, booker, askFrom(r.answers))
     db.recordBookings(user.id, booked.bookings)
     db.setMemberId(user.id, booked.clubId, booked.member.id)
     for (const g of replace) await cancelGroup(g[0].clubId, g.map((b) => b.id))
@@ -125,9 +153,9 @@ async function link(ctx: Ctx): Promise<User> {
 
 const routes: [method: string, pattern: RegExp, handler: Handler][] = [
   ['GET', /^\/api\/clubs\/([\w-]+)\/courts$/, (c) => club(c).listCourts()],
-  ['GET', /^\/api\/clubs\/([\w-]+)\/types$/, (c) => club(c).listReservationTypes()],
-  ['GET', /^\/api\/clubs\/([\w-]+)\/availability$/, (c) => club(c).getAvailability(param(c, 'date'), param(c, 'typeId'))],
   ['GET', /^\/api\/clubs\/([\w-]+)\/schedule$/, (c) => club(c).getSchedule(param(c, 'date'))],
+
+  ['GET', /^\/api\/availability$/, availability],
 
   ['GET', /^\/api\/me$/, (c) => c.user],
   ['POST', /^\/api\/login$/, async (c) => {

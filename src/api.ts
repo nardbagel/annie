@@ -1,5 +1,5 @@
-import type { ApiErrorCode, BookRequest, BookResponse, BookingRecord, LinkRequest, MemberBookings, Person, User } from '../shared/api'
-import type { ClubId, Court, CourtBlock, ReservationType, Slot } from '../shared/types'
+import type { ApiErrorCode, BookRequest, BookResponse, BookingRecord, LinkRequest, MemberBookings, OpenTimes, Person, User } from '../shared/api'
+import type { ClubId, Court, CourtBlock, Sport } from '../shared/types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -27,9 +27,9 @@ const qs = (p: Record<string, string>) => new URLSearchParams(p).toString()
 
 export const api = {
   courts: (club: ClubId) => call<Court[]>('GET', `clubs/${club}/courts`),
-  types: (club: ClubId) => call<ReservationType[]>('GET', `clubs/${club}/types`),
-  availability: (club: ClubId, date: string, typeId: string) => call<Slot[]>('GET', `clubs/${club}/availability?${qs({ date, typeId })}`),
   schedule: (club: ClubId, date: string) => call<CourtBlock[]>('GET', `clubs/${club}/schedule?${qs({ date })}`),
+  openTimes: (dates: string[], sport: Sport, clubs: ClubId[], courts: number) =>
+    call<OpenTimes>('GET', `availability?${qs({ dates: dates.join(','), sport, clubs: clubs.join(','), courts: String(courts) })}`),
   me: () => call<User | null>('GET', 'me'),
   login: (p: Person) => call<User>('POST', 'login', p),
   logout: () => call<null>('POST', 'logout'),

@@ -2,8 +2,10 @@ import { SlotTakenError, type ClubAdapter } from './clubs/adapter.ts'
 import { clubById, clubs } from './clubs/index.ts'
 import { digits } from './clubs/util.ts'
 import { lastBookedByMember, markCancelled } from './db.ts'
-import type { BookResult, BookingRecord, ClubOption, MatchHow, Person } from '../shared/api.ts'
+import type { BookResult, BookingRecord, MatchHow, Person } from '../shared/api.ts'
 import type { Booking, ClubId, Member, Slot } from '../shared/types.ts'
+
+export interface ClubOption { clubId: ClubId; candidates: Slot[] }
 
 export interface Booker extends Person {
   memberIds: Partial<Record<ClubId, string>>
