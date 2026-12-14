@@ -105,9 +105,10 @@ type ClubBooked = Omit<BookResult, 'clubId' | 'skipped'>
 
 export class NotEnoughCourtsError extends Error {}
 
-export async function bookCourts(clubId: ClubId, candidates: Slot[], count: number, person: Booker, ask: AskIdentity): Promise<ClubBooked> {
-  const club = clubById[clubId]
-  const { member, how } = await resolveMember(club, person, ask)
+type Known = { member: Member; how: MatchHow }
+
+export async function bookCourts(club: ClubAdapter, who: Known, candidates: Slot[], count: number, phone: string): Promise<ClubBooked> {
+  const { member, how } = who
   const got: Booking[] = []
   let retried = 0
   for (const slot of candidates) {
@@ -124,7 +125,7 @@ export async function bookCourts(clubId: ClubId, candidates: Slot[], count: numb
     throw new NotEnoughCourtsError(`Only ${got.length} of ${count} courts were still free`)
   }
   const groupId = crypto.randomUUID()
-  const records: BookingRecord[] = got.map((b) => ({ ...b, memberId: member.id, memberName: `${member.firstName} ${member.lastName}`, phone: digits(person.phone), groupId }))
+  const records: BookingRecord[] = got.map((b) => ({ ...b, memberId: member.id, memberName: `${member.firstName} ${member.lastName}`, phone: digits(phone), groupId }))
   return { bookings: records, member, how, retried }
 }
 
@@ -136,34 +137,38 @@ class NeedsIdentity extends Error {}
 export class SlotInPastError extends Error {}
 const dontAsk: AskIdentity = () => Promise.reject(new NeedsIdentity())
 
+const tierOf = (known: Known | null) => (known === null ? 2 : known.how === 'member-id' ? 0 : 1)
+
+async function knownAt(club: ClubAdapter, person: Booker): Promise<Known | null> {
+  try {
+    return await resolveMember(club, person, dontAsk)
+  } catch (e) {
+    if (e instanceof NeedsIdentity) return null
+    throw e
+  }
+}
+
 export async function bookAnywhere(options: ClubOption[], count: number, person: Booker, ask: AskIdentity): Promise<BookResult> {
   if (options.some((o) => o.candidates.some((c) => Date.parse(c.start) <= Date.now()))) {
     throw new SlotInPastError('That time has already started')
   }
-  let last: unknown
-  let firstSkip: BookResult['skipped']
-  const attempt = async (o: ClubOption, i: number, asker: AskIdentity) => {
+  const looked = await Promise.all(options.map(async (option) => ({ option, known: await knownAt(clubById[option.clubId], person) })))
+  const ranked = looked.toSorted((a, b) => tierOf(a.known) - tierOf(b.known))
+  const first = looked[0]
+  let firstWasFull = false
+  for (const { option, known } of ranked) {
+    const club = clubById[option.clubId]
     try {
-      const r = await bookCourts(o.clubId, o.candidates, count, person, asker)
-      return { ...r, clubId: o.clubId, skipped: i > 0 ? firstSkip : undefined }
+      const who = known ?? (await resolveMember(club, person, ask))
+      const booked = await bookCourts(club, who, option.candidates, count, person.phone)
+      const skipped = option === first.option ? undefined : first.known === null ? 'not-a-member' : firstWasFull ? 'full' : undefined
+      return { ...booked, clubId: option.clubId, skipped }
     } catch (e) {
-      if (!(e instanceof NotEnoughCourtsError) && !(e instanceof NeedsIdentity)) throw e
-      last = e
-      if (i === 0 && !firstSkip) firstSkip = e instanceof NeedsIdentity ? 'not-a-member' : 'full'
-      return null
+      if (!(e instanceof NotEnoughCourtsError)) throw e
+      if (option === first.option) firstWasFull = true
     }
   }
-  const unknownAt: [ClubOption, number][] = []
-  for (const [i, o] of options.entries()) {
-    const r = await attempt(o, i, dontAsk)
-    if (r) return r
-    if (last instanceof NeedsIdentity) unknownAt.push([o, i])
-  }
-  for (const [o, i] of unknownAt) {
-    const r = await attempt(o, i, ask)
-    if (r) return r
-  }
-  throw last instanceof NeedsIdentity ? new NotEnoughCourtsError('No courts left') : last
+  throw new NotEnoughCourtsError('No courts left')
 }
 
 export async function cancelGroup(clubId: ClubId, ids: string[]) {
