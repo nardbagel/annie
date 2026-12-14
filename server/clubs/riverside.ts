@@ -55,6 +55,13 @@ function toBooking(r: RawReservation): Booking {
   }
 }
 
+async function isTaken(date: string, court: number, start: number, end: number, beforeId = Infinity) {
+  const { reservations } = await api<{ reservations: RawReservation[] }>(`/schedule?date=${date}`)
+  return reservations.some((o) =>
+    o.status === 'booked' && o.courtNumber === court && o.reservationId < beforeId &&
+    Date.parse(o.start) < end && start < Date.parse(o.start) + o.length * 60000)
+}
+
 export const riverside: ClubAdapter = {
   id: 'riverside',
   name: clubName('riverside'),
@@ -133,6 +140,9 @@ export const riverside: ClubAdapter = {
     const [f, acts] = await Promise.all([getFacility(), getActivities()])
     const act = acts.find((a) => a.code === req.typeId)
     if (!act) throw new Error(`Unknown activity ${req.typeId}`)
+    const date = toZonedIso(new Date(req.start), f.timezone).slice(0, 10)
+    const wanted = Date.parse(req.start)
+    if (await isTaken(date, Number(req.courtId), wanted, wanted + act.length * 60000)) throw new SlotTakenError('Court already booked')
     let r: RawReservation
     try {
       r = await api<RawReservation>('/reservations', {
@@ -146,12 +156,8 @@ export const riverside: ClubAdapter = {
       if (e instanceof HttpError && e.status === 409) throw new SlotTakenError('Court already booked')
       throw e
     }
-    const date = toZonedIso(new Date(req.start), f.timezone).slice(0, 10)
-    const { reservations } = await api<{ reservations: RawReservation[] }>(`/schedule?date=${date}`)
-    const s0 = Date.parse(r.start), e0 = s0 + r.length * 60000
-    const beaten = reservations.some((o) =>
-      o.status === 'booked' && o.courtNumber === r.courtNumber && o.reservationId < r.reservationId &&
-      Date.parse(o.start) < e0 && s0 < Date.parse(o.start) + o.length * 60000)
+    const s0 = Date.parse(r.start)
+    const beaten = await isTaken(date, r.courtNumber, s0, s0 + r.length * 60000, r.reservationId)
     if (beaten) {
       await this.cancel(String(r.reservationId))
       throw new SlotTakenError('Court already booked')

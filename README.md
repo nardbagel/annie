@@ -126,7 +126,7 @@ A member who knows their id can enter it in the profile menu. The backend accept
 The clubs are the source of truth. The app holds no lock of its own, because a lock inside this service would not stop the front desk or another app from taking the court.
 
 - **Northside** refuses the second booking with 409. The adapter turns that into `SlotTakenError`.
-- **Riverside** accepts both. I confirmed it: two reservations for one court and one time both returned 201. So the adapter writes the reservation, reads the day's schedule back, and looks for an earlier reservation id that overlaps on that court. If one exists, the adapter cancels its own reservation and reports the court as taken. The lower id always wins, so exactly one of two racers keeps the court.
+- **Riverside** accepts both. I confirmed it: two reservations for one court and one time both returned 201. So the adapter reads the day's schedule first and refuses without writing if the court is taken. Then it writes the reservation and reads the schedule again. If an earlier reservation id overlaps on that court, the adapter cancels its own reservation and reports the court as taken. The lower id always wins, so exactly one of two racers keeps the court.
 
 When a club turns a booking down, the backend tries the next free court at that club, and then the next club. The member still gets the time they picked, and the confirmation says what happened: "A court was taken while we booked, so we used another." If no club has the time left, the member sees "Someone just beat you to that time at both clubs."
 
