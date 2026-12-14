@@ -1,17 +1,155 @@
 # Court Scheduler
 
-Two parts:
+One place to book a tennis or pickleball court at Northside Racquet Club or Riverside Sports Center. A member picks a time. The app picks the club and the court.
 
-- `server/`: Node backend (no framework, `node:http` + built-in `node:sqlite`). It owns the club adapters, the API key, member matching, and our own tables: `users`, `sessions`, `bookings`. The DB lives at `data/annie.db` (override with `DB_PATH`).
-- `src/`: React frontend. It only talks to our backend at `/api/*`, through `src/api.ts`. Lint enforces this (`annie/backend-only-fetch`, plus import bans between `src/`, `server/` and `shared/`).
-- `shared/`: types and pure helpers both sides use.
+**Live app:** https://annie-production-2d14da85.up.railway.app/
 
-## Run
+## What a member can do
+
+- See one week of open times for a sport and a length. Each time appears once, however many clubs and courts have it.
+- Book a time with a name and a phone number. The confirmation names the club, the court, and how the app matched the member.
+- Enter a member id they already hold at either club, from the profile menu.
+- See upcoming bookings with the club for each, and cancel one.
+- Book two or more courts for the same time at one club.
+- Swap a booking that overlaps the new time. The app books the new time first and cancels the old booking only after that succeeds.
+
+Add `?admin` to the URL to see every court at both clubs for one day.
+
+## Run it
+
+The backend runs TypeScript directly and uses the built-in `node:sqlite`, so it needs a recent Node. I tested on Node 26.
 
 ```sh
 echo CLUB_API_KEY=... > .env
 npm install
-npm run dev        # api on :8787, vite on :5173 (proxies /api)
+npm run dev
 ```
 
-"Log in" is name + phone: it finds or creates the user by phone and sets an HttpOnly session cookie. There is no password yet.
+`npm run dev` starts the API on port 8787 and Vite on port 5173. Vite proxies `/api` to the API.
+
+| Command | What it does |
+| --- | --- |
+| `npm run check` | Type check and lint. Run it before every commit. |
+| `npm run race` | Sends two bookings for one court at the same moment, at each club, and checks that exactly one wins. |
+
+The database is one SQLite file at `data/annie.db`. Set `DB_PATH` to move it.
+
+## Deploy it
+
+The app deploys as one Node process. `npm run build` writes the frontend to `dist`, and `npm start` runs the backend, which serves both `/api` and the files in `dist`.
+
+On Railway, set two variables on the service and attach a volume so that the database survives a redeploy.
+
+| Variable | Value |
+| --- | --- |
+| `CLUB_API_KEY` | The key for the club APIs |
+| `DB_PATH` | A path on the volume, such as `/data/annie.db` |
+
+## How the code is laid out
+
+- `server/` is a Node backend with no framework: `node:http` for routes and `node:sqlite` for storage. It holds the club adapters, the API key, member matching, and three tables: `users`, `sessions`, and `bookings`.
+- `src/` is the React frontend. It talks only to our backend at `/api`.
+- `shared/` holds the types and pure helpers that both sides use.
+
+Lint enforces those boundaries and a few ownership rules, such as one file for date math and one for React Query. `CLAUDE.md` lists each rule and the lint rule that enforces it. I use lint for this because a rule in a document gets broken and a failed build does not.
+
+## Two clubs behind one interface
+
+The two APIs disagree on almost everything.
+
+| | Northside | Riverside |
+| --- | --- | --- |
+| Courts | One sport per court | Every court takes both sports |
+| Open times | `GET /availability` returns open slots | No such endpoint. The adapter builds slots from opening hours and the day's schedule. |
+| Start times | Whatever the API returns | Any 15 minute boundary |
+| Timestamps | UTC | Local time with an offset |
+| Reservation types | Each type names its sport | An activity has no sport. The adapter reads the sport from the code and the label. |
+| Find a member | Search by phone | No search. Page through the whole list. |
+| Duplicate member | Refused, and the error names the existing member | Accepted as a second record |
+| Court already taken | Refused with 409 | Accepted. Both reservations stand. |
+
+Each club sits behind `ClubAdapter` in `server/clubs/adapter.ts`. The rest of the backend sees only `Court`, `ReservationType`, `Slot`, `Member`, and `Booking` from `shared/types.ts`. Every time inside the app is a UTC ISO string. Each adapter converts at its own edge.
+
+Reservation types and their lengths come from each club's API. The length picker shows the lengths that exist for the chosen sport, so Riverside's 90 minute pickleball session appears without any code that knows about it.
+
+### How openings merge
+
+Two slots are the same time when their start and their length match. The calendar shows one cell for that time. Behind the cell is a list of clubs, and for each club the courts that are free.
+
+This merge runs in the browser today, in `src/slots.ts`, from one availability request per club, day, and reservation type. That is the wrong place for it. See [What I would change at 50 clubs](#what-i-would-change-at-50-clubs).
+
+### How the app picks a club
+
+When more than one club has the time, the app ranks them.
+
+1. The club whose courts serve fewer sports goes first. A Northside tennis court can only ever be a tennis court. A Riverside court could have been pickleball for someone else, so the app keeps it free when it can.
+2. If that ties, the club with more free courts at that time goes first.
+
+The backend then tries the clubs in that order, and it books at the first club that already recognizes the member. It asks an identity question only when no club recognizes them. A member is never asked to join a second club when the club they already belong to has the time.
+
+## Knowing who someone is
+
+The app keeps its own `users` table, keyed by phone number. Each user holds one member id per club. That stored id is the link between a person and a club record.
+
+To book at a club, the backend resolves the member in this order.
+
+1. **Stored member id.** The backend reads the member from the club. If the club no longer has that id, the backend erases the link and continues.
+2. **Phone and exact name.** The name comparison ignores case, spaces, and punctuation. If the user is linked at the other club, the backend uses the name on that club's record, so a nickname typed today does not hide a match.
+3. **Ask.** Anything else is unclear, and the app does not guess.
+
+When the match is unclear, the member sees one of three questions.
+
+- One member has that phone and a name within two edits of the typed name: "Did you mean Jon Smith?"
+- Members have that phone under other names: a list to pick from, with last names cut to an initial.
+- Nobody has that phone: try other details, or join the club.
+
+The app creates a member only when the person chooses to join. Northside refuses a duplicate and returns the existing member, and the adapter uses that member. Riverside does not refuse, so the question is the only guard there.
+
+A member who knows their id can enter it in the profile menu. The backend accepts the id only when the club record shares the user's phone number or name. Riverside ids are sequential, so an id alone would let anyone book as someone else.
+
+### Keeping members fresh
+
+- **Northside** is asked on every lookup. Nothing is cached, so nothing goes stale.
+- **Riverside** has no search, so the adapter keeps the member list in memory. Before each lookup it asks only for members changed since the newest `updatedAt` it has seen. A restart starts from an empty list and pages through everyone once.
+- **Stored links** are read back from the club at every booking. A link to a member that the club no longer has is erased, and the match starts again.
+
+## Two people, one court
+
+The clubs are the source of truth. The app holds no lock of its own, because a lock inside this service would not stop the front desk or another app from taking the court.
+
+- **Northside** refuses the second booking with 409. The adapter turns that into `SlotTakenError`.
+- **Riverside** accepts both. I confirmed it: two reservations for one court and one time both returned 201. So the adapter writes the reservation, reads the day's schedule back, and looks for an earlier reservation id that overlaps on that court. If one exists, the adapter cancels its own reservation and reports the court as taken. The lower id always wins, so exactly one of two racers keeps the court.
+
+When a club turns a booking down, the backend tries the next free court at that club, and then the next club. The member still gets the time they picked, and the confirmation says what happened: "A court was taken while we booked, so we used another." If no club has the time left, the member sees "Someone just beat you to that time at both clubs."
+
+A booking for several courts is all or nothing. If the club cannot supply every court, the backend cancels the ones it got and moves to the next club.
+
+`npm run race` proves the single-winner claim against both live clubs.
+
+## Trade-offs
+
+### What I chose
+
+- **No lock, and the club decides.** One less thing that can disagree with reality, at the cost of a wasted request when two people collide.
+- **Ask instead of guess.** A wrong automatic match books a court under a stranger. A question costs one tap.
+- **A week calendar instead of a list.** A week shows where the open time is before the member commits to a day.
+- **SQLite and one process.** Two clubs and one small service do not need more. The Riverside member cache lives in that process, which is why there is one.
+- **Name and phone as the login.** The brief asks for exactly those two fields. The session is an HttpOnly cookie.
+
+### What I did not build
+
+- **Automated tests.** `npm run race` is the only scripted proof. The merge, the matching order, and the fallback between clubs need tests with fake adapters.
+- **Proof of identity.** Anyone who knows a phone number can log in as that user. The admin routes have no login at all.
+- **A lock around find-then-create.** Two first bookings for one new person at the same moment can create two Riverside members.
+- **Reconciliation.** If the process dies after a club accepts a booking and before our database records it, the booking exists at the club and not in the app. Nothing repairs that.
+- **Graceful loss of one club.** If one club's API is down, the calendar shows an error and no times, not the other club's times.
+- **Timeouts and retries** on calls to the clubs.
+
+### What I would change at 50 clubs
+
+- **Merge and pick on the server.** One availability endpoint returns merged times with an opaque id for each. The browser never sees a club, and the backend chooses from fresh data at booking time instead of trusting the list the browser sent.
+- **Stop asking every club on every page view.** Keep a short-lived availability cache per club and day, and refresh it in the background.
+- **Make clubs data, not types.** `ClubId` is a union of two strings today. It becomes a table of clubs, each with a vendor adapter and its settings.
+- **A real member index.** One table of people, one table of memberships, synced from each club on a schedule, with the match rules running against our own data.
+- **Isolate failures.** A timeout and a circuit breaker per club, so one slow vendor costs one club's times and nothing else.
+- **A richer pick.** With 50 clubs, distance to the member and their usual club matter more than which courts are flexible.
