@@ -59,7 +59,8 @@ const param = (ctx: Ctx, name: string) => {
 
 const cleanPerson = (p: Partial<Person> | undefined): Person => {
   const name = p?.name?.trim(), phone = digits(p?.phone ?? '')
-  if (!name || phone.length < 7) throw new Fail(400, 'bad-request', 'Name and phone are required')
+  if (!name) throw new Fail(400, 'bad-request', 'Enter your name')
+  if (phone.length !== 10) throw new Fail(400, 'bad-request', 'Enter a 10 digit US phone number')
   return { name, phone }
 }
 
@@ -74,7 +75,8 @@ function askFrom(answers: BookRequest['answers'] = {}): AskIdentity {
       if (!m) throw new NeedsAnswer(q)
       return { use: m } satisfies ServerAnswer
     }
-    return a
+    if ('create' in a) return { create: cleanPerson(a.create) }
+    return { retry: cleanPerson(a.retry) }
   }
 }
 

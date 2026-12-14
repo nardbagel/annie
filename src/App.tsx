@@ -27,8 +27,8 @@ export default function App() {
   const account = useAccount()
   const saveProfile = async (p: Person | null) => {
     if (!p) return account.logout.mutate()
-    if (me) return account.update.mutate(p)
-    await account.login.mutateAsync(p)
+    if (me) await account.update.mutateAsync(p)
+    else await account.login.mutateAsync(p)
   }
 
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart])

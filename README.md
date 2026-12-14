@@ -99,6 +99,8 @@ The backend books at the first club in that order that still has enough courts.
 
 The app keeps its own `users` table, keyed by phone number. Each user holds one member id per club. That stored id is the link between a person and a club record.
 
+Login finds the user by phone number, or creates one. The phone must be a 10 digit US number, which is the form both clubs accept.
+
 To book at a club, the backend resolves the member in this order.
 
 1. **Stored member id.** The backend reads the member from the club. If the club no longer has that id, the backend erases the link and continues.
