@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { BookingRecord, User } from '../shared/api.ts'
-import type { ClubId } from '../shared/types.ts'
+import type { ClubId, Member } from '../shared/types.ts'
 
 const path = process.env.DB_PATH ?? 'data/annie.db'
 mkdirSync(dirname(path), { recursive: true })
@@ -41,6 +41,18 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS bookings_user ON bookings (user_id, start);
   CREATE INDEX IF NOT EXISTS bookings_group ON bookings (group_id);
+  CREATE TABLE IF NOT EXISTS club_members (
+    club_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT,
+    birth_date TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (club_id, id)
+  );
+  CREATE INDEX IF NOT EXISTS club_members_phone ON club_members (club_id, phone);
 `)
 
 interface UserRow { id: number; name: string; phone: string; member_ids: string }
@@ -53,6 +65,14 @@ interface BookingRow {
 const toBooking = (r: BookingRow): BookingRecord => ({
   clubId: r.club_id, id: r.id, groupId: r.group_id, courtId: r.court_id, typeId: r.type_id, start: r.start, end: r.end,
   memberId: r.member_id, memberName: r.member_name, phone: r.phone, status: r.status,
+})
+
+interface MemberRow {
+  id: string; first_name: string; last_name: string; phone: string; email: string | null; birth_date: string | null; updated_at: string
+}
+const toMember = (r: MemberRow): Member => ({
+  id: r.id, firstName: r.first_name, lastName: r.last_name, phone: r.phone,
+  email: r.email, birthDate: r.birth_date, updatedAt: r.updated_at,
 })
 
 export function upsertUser(name: string, phone: string): User {
@@ -141,4 +161,32 @@ export function findBooking(clubId: ClubId, id: string): BookingRecord | null {
 export function lastBookedByMember(clubId: ClubId): Map<string, string> {
   const rows = db.prepare('SELECT member_id, MAX(start) AS last FROM bookings WHERE club_id = ? GROUP BY member_id').all(clubId) as { member_id: string; last: string }[]
   return new Map(rows.map((r) => [r.member_id, r.last]))
+}
+
+export function saveMembers(clubId: ClubId, members: (Member & { updatedAt: string })[]) {
+  const upsert = db.prepare(`
+    INSERT INTO club_members (club_id, id, first_name, last_name, phone, email, birth_date, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (club_id, id) DO UPDATE SET
+      first_name = excluded.first_name, last_name = excluded.last_name, phone = excluded.phone,
+      email = excluded.email, birth_date = excluded.birth_date, updated_at = excluded.updated_at
+  `)
+  db.exec('BEGIN')
+  try {
+    for (const m of members) upsert.run(clubId, m.id, m.firstName, m.lastName, m.phone, m.email, m.birthDate, m.updatedAt)
+    db.exec('COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+
+export function membersByPhone(clubId: ClubId, phone: string): Member[] {
+  return (db.prepare('SELECT * FROM club_members WHERE club_id = ? AND phone = ?')
+    .all(clubId, phone) as unknown as MemberRow[]).map(toMember)
+}
+
+export function newestMemberChange(clubId: ClubId): string | undefined {
+  const row = db.prepare('SELECT MAX(updated_at) AS newest FROM club_members WHERE club_id = ?').get(clubId) as { newest: string | null }
+  return row.newest ?? undefined
 }
