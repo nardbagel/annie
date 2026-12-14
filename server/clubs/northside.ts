@@ -30,6 +30,10 @@ export const northside: ClubAdapter = {
   id: 'northside',
   name: clubName('northside'),
 
+  async timeZone() {
+    return 'America/Denver'
+  },
+
   async listReservationTypes() {
     const { reservationTypes } = await api<{ reservationTypes: { id: string; name: string; durationMinutes: number; sport: ReservationType['sport'] }[] }>('/reservation-types')
     return reservationTypes.map((t) => ({ id: t.id, sport: t.sport, label: t.name, durationMinutes: t.durationMinutes }))

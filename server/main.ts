@@ -34,6 +34,7 @@ interface Ctx { req: IncomingMessage; res: ServerResponse; url: URL; params: str
 type Handler = (ctx: Ctx) => unknown
 
 const SESSION = 'annie_session'
+const QUARTER_HOUR = 15 * 60 * 1000
 const isClub = (s: string): s is ClubId => s in clubById
 const isSport = (s: unknown): s is Sport => s === 'tennis' || s === 'pickleball'
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s))
@@ -112,9 +113,13 @@ async function book(ctx: Ctx): Promise<BookResponse> {
   if (!isDate(r.date) || typeof r.start !== 'string' || Number.isNaN(Date.parse(r.start)) || !isCount(r.minutes) || !isSport(r.sport) || !isCount(r.courts)) {
     throw new Fail(400, 'bad-request', 'date, start, minutes, sport and courts are required')
   }
+  if (Date.parse(r.start) % QUARTER_HOUR !== 0) throw new Fail(400, 'bad-request', 'Start must be on a 15 minute mark')
   const clubs = clubList(r.clubs)
   if (Date.parse(r.start) <= Date.now()) throw new Fail(409, 'slot-in-past', 'That time has already started')
-  const options = await optionsFor(r.date, r.start, r.minutes, r.sport, clubs, r.courts)
+  const { options, lengths, dates, down } = await optionsFor(r.start, r.minutes, r.sport, clubs, r.courts)
+  if (down.length === clubs.length) throw new Fail(502, 'internal', 'The clubs are not responding')
+  if (!lengths.includes(r.minutes)) throw new Fail(400, 'bad-request', `No ${r.minutes} minute ${r.sport} reservation exists at the selected clubs`)
+  if (!dates.includes(r.date)) throw new Fail(400, 'bad-request', 'date does not match start')
   if (!options.length) throw new Fail(409, 'not-enough-courts', 'No courts left')
   const replace = (r.replaceGroupIds ?? []).map((g) => db.groupFor(user.id, g)).filter((g) => g.length)
   try {

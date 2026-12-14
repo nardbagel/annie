@@ -1,4 +1,5 @@
 import { clubById } from './clubs/index.ts'
+import { toZonedIso } from './clubs/util.ts'
 import type { ClubOption } from './booking.ts'
 import type { OpenTime, OpenTimes } from '../shared/api.ts'
 import type { ClubId, Court, ReservationType, Slot, Sport } from '../shared/types.ts'
@@ -50,13 +51,27 @@ function rankOptions(options: ClubOption[], flexibility: Map<ClubId, number>): C
   return options.toSorted((a, b) => flexibility.get(a.clubId)! - flexibility.get(b.clubId)! || b.candidates.length - a.candidates.length)
 }
 
-export async function optionsFor(date: string, start: string, minutes: number, sport: Sport, clubIds: ClubId[], courts: number): Promise<ClubOption[]> {
+export async function optionsFor(start: string, minutes: number, sport: Sport, clubIds: ClubId[], courts: number): Promise<{ options: ClubOption[]; lengths: number[]; dates: string[]; down: ClubId[] }> {
   const at = Date.parse(start)
   const read = await Promise.allSettled(clubIds.map(async (clubId) => {
-    const [slots, clubCourts] = await Promise.all([typesFor(clubId, sport).then((types) => openAt(clubId, date, types)), clubById[clubId].listCourts()])
+    const club = clubById[clubId]
+    const [types, clubCourts, timeZone] = await Promise.all([typesFor(clubId, sport), club.listCourts(), club.timeZone()])
+    const date = toZonedIso(new Date(at), timeZone).slice(0, 10)
+    const slots = await openAt(clubId, date, types)
     const candidates: Slot[] = slots.filter((s) => Date.parse(s.start) === at && s.minutes === minutes)
-    return { option: { clubId, candidates }, flexibility: Math.max(0, ...courtsFor(clubCourts, sport).map((c) => c.sports.length)) }
+    return {
+      date,
+      lengths: types.map((t) => t.durationMinutes),
+      option: { clubId, candidates },
+      flexibility: Math.max(0, ...courtsFor(clubCourts, sport).map((c) => c.sports.length)),
+    }
   }))
-  const up = read.flatMap((r) => (r.status === 'fulfilled' && r.value.option.candidates.length >= courts ? [r.value] : []))
-  return rankOptions(up.map((u) => u.option), new Map(up.map((u) => [u.option.clubId, u.flexibility])))
+  const up = read.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+  const enough = up.filter((u) => u.option.candidates.length >= courts)
+  return {
+    options: rankOptions(enough.map((u) => u.option), new Map(enough.map((u) => [u.option.clubId, u.flexibility]))),
+    lengths: [...new Set(up.flatMap((u) => u.lengths))],
+    dates: [...new Set(up.map((u) => u.date))],
+    down: clubIds.filter((_, i) => read[i].status === 'rejected'),
+  }
 }
